@@ -104,6 +104,7 @@ class TrainConfig:
     gpu_price_per_hour: float = 1.68
     max_budget_usd: float = 0.0  # 0 = no limit; cumulative over resumed sessions
     max_hours: float = 0.0  # 0 = no limit; this session's wall-clock
+    stop_after_steps: int = 0  # > 0: save and exit after this many steps in this session (resume tests)
     budget_remaining_usd: float = 50.0  # project budget left, for the smoke-test report
     smoke_minutes: float = 0.0  # > 0: train this long, print a cost projection, exit
     hellaswag_every_tokens: float = 0.0  # > 0: HellaSwag acc_norm every this many training tokens
@@ -644,6 +645,7 @@ class Trainer:
         history: list[StepLog] = []
         last_val = float("nan")
         last_ckpt = time.time()
+        session_start_step = self.step
         step_times: list[float] = []
         smoke_t0: float | None = None
         smoke_tokens0 = 0
@@ -713,6 +715,8 @@ class Trainer:
 
                 # ---- stop / checkpoint decisions (rank 0 decides, all ranks follow)
                 reason = self._stop_reason or self._limit_reason(float(np.mean(step_times[-20:])))
+                if not reason and cfg.stop_after_steps and self.step - session_start_step >= cfg.stop_after_steps:
+                    reason = "stop_after_steps"
                 stop = self._sync_flag(bool(reason))
                 due = (time.time() - last_ckpt) / 60 >= cfg.ckpt_interval_minutes
                 if stop:

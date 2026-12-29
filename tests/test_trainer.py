@@ -164,3 +164,10 @@ def test_cli_resume_uses_saved_config(data_dir: Path, tmp_path: Path) -> None:
     assert cfg.init_from == "resume" and cfg.n_embd == 32 and cfg.max_steps == 6 and cfg.device == "cpu"
     cfg2 = config_from_args(["--preset", "debug", "--compile", "false", "--n_kv_head", "1"])
     assert cfg2.compile is False and cfg2.n_kv_head == 1 and cfg2.n_layer == make_config("debug").n_layer
+
+
+def test_stop_after_steps(data_dir: Path, tmp_path: Path) -> None:
+    res = train(tiny_cfg(data_dir, tmp_path / "s", stop_after_steps=3))
+    assert (res.stop_reason, res.step) == ("stop_after_steps", 3)
+    res2 = train(tiny_cfg(data_dir, tmp_path / "s", init_from="resume", stop_after_steps=4))
+    assert (res2.stop_reason, res2.step) == ("stop_after_steps", 7)  # counted per session

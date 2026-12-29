@@ -33,15 +33,18 @@ code must be clean, tested, measured, cost-aware.
   cloud/ (setup.sh, run_tier2.sh, run_tier3.sh, requirements-cloud.txt, RUNBOOK.md with pre-flight checklist).
   Linux validated in WSL: setup.sh 385 s on home internet; 2-proc DDP (gloo) gives the identical train loss as
   1 process (found + fixed: Gloo has no ReduceOp.AVG). WSL venv: ~/llm-venv.
-- Tier 1 running/ran: checkpoints/laptop_small (log: logs/tier1.log). After it: torch.compile test on GPU in WSL,
-  KV-cache benchmark, Tier 1 eval + plots into docs/results + docs/img.
 - SFT data DONE: data/sft (49,972 train convs, 46.7M tokens, 33.4M trained; 1,000 val), uploaded to private HF
   dataset prahasH10/smol-smoltalk-sft-bpe32k. Mask verified by decoding an example.
 - FineWeb DONE: data/fineweb = val_000000.bin (10.5M tok) + train_000001..025.bin (2.500B tok, ~100M each),
   4.7 GB, 4.64 bytes/token, encoded in 880 s; tokenizer 32768 trained in 40 s on 203 MB. Uploaded and verified
   (all files, sizes match) to private HF dataset prahasH10/fineweb-edu-2.5B-bpe32k. HF cache holds ~8.6 GB of
   parquet that can be deleted (C: had 33 GB free after the build).
-- Not done (pre-flight for cloud): Hub push test, repo on GitHub (no remote yet). Then: ablation night, docs, CI.
+- Pre-flight PASSED (cloud/preflight.sh, 809 s, CPU): tests, shard integrity, 20-step Tier 2 shape on FineWeb,
+  10+resume == 20 bit-exact, smoke report, 32k eval path + GPT-2, Hub push (throwaway repo deleted).
+- Tier 1 DONE: checkpoints/laptop_small, val loss 1.486 @ 327.7M tokens, 1.66 h, 55.7k tok/s, MFU ~36% (est. peak),
+  2.25 GB, $0. Still to do: full-val eval + samples, plots, KV-cache benchmark, torch.compile test in WSL.
+- Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
+  confirm RUN_BUDGET=18. Then: ablation night, docs, CI.
 - Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
 - Rust/MSVC toolchain installed; cargo is in %USERPROFILE%\.cargo\bin (add to PATH in new shells).

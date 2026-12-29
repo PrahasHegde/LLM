@@ -9,14 +9,11 @@ Everything that does not need the GPU (tokenizing, tests, evaluation, plots, doc
 
 Tick every box before launching anything.
 
-- [ ] `python -m pytest -p no:dash` is green.
-- [ ] 20-step run of the Tier 2 shape works on the laptop:
-      `python scripts/train.py --preset gpt2_124m --data_dir data/fineweb --max_tokens 0 --max_steps 20 --micro_batch_size 2 --total_batch_tokens 4096 --warmup_steps 5 --eval_interval 10 --eval_iters 4 --out_dir checkpoints/preflight`
-- [ ] Resume works: rerun the command above with `--max_steps 10` first, then
-      `python scripts/train.py --resume --out_dir checkpoints/preflight --max_steps 20`.
-- [ ] Hub push works (private repo, small run):
-      `python scripts/train.py --preset debug --hub_repo <hf-user>/llm-preflight --out_dir checkpoints/hubtest`
-      and the files appear at `https://huggingface.co/<hf-user>/llm-preflight` (delete the repo afterwards).
+- [ ] `HUB_TEST_REPO=<hf-user>/llm-preflight bash cloud/preflight.sh` passes. It runs, on the CPU:
+      unit tests; shard integrity (`scripts/check_shards.py`); a 20-step Tier 2-shape run on the real data;
+      the same run interrupted after 10 steps and resumed (must be bit-exact); the smoke-test report;
+      evaluation with the 32k tokenizer and GPT-2; a Hub push to a throwaway private repo (then deleted).
+      Last pass: 2026-12-29, 809 s.
 - [ ] Linux path validated (WSL2 Ubuntu): `cloud/setup.sh` installs cleanly, `torch.compile` runs, and
       2-process DDP (`torchrun --nproc_per_node 2 ... --device cpu`) runs. See section 8.
 - [ ] Data shards are on the Hub (section 2) and `data/fineweb/meta.json` says vocab 32768.
