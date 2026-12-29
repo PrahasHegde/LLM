@@ -135,9 +135,11 @@ PRESETS: dict[str, dict[str, Any]] = {
         eval_interval=250, out_dir="checkpoints/laptop_small", gpu_price_per_hour=0.0,
     ),
     # Ablations: ~10M params, short fixed budget; ablate.py changes one field per variant.
+    # 8000 x 32,768 = 262M tokens (~26 tokens/param, past Chinchilla-optimal for 10M params);
+    # measured 138k tok/s compiled in WSL -> ~33 min per run, 12 runs (6 variants x 2 seeds) ~6.6 h.
     "ablation": dict(
         n_layer=6, n_head=4, n_embd=320, block_size=256, micro_batch_size=32,
-        total_batch_tokens=32_768, max_steps=2000, warmup_steps=100, lr=1e-3,
+        total_batch_tokens=32_768, max_steps=8000, warmup_steps=200, lr=1e-3,
         eval_interval=250, eval_iters=40, sample_tokens=0, out_dir="checkpoints/ablation", gpu_price_per_hour=0.0,
     ),
     # Tier 2: GPT-2-small shape on FineWeb-Edu, ~0.5M tokens per step.
