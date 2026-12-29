@@ -19,6 +19,7 @@ import json
 import math
 import os
 import random
+import shutil
 import signal
 import threading
 import time
@@ -105,6 +106,9 @@ class TrainConfig:
     max_hours: float = 0.0  # 0 = no limit; this session's wall-clock
     budget_remaining_usd: float = 50.0  # project budget left, for the smoke-test report
     smoke_minutes: float = 0.0  # > 0: train this long, print a cost projection, exit
+    hellaswag_every_tokens: float = 0.0  # > 0: HellaSwag acc_norm every this many training tokens
+    hellaswag_limit: int = 0  # examples per HellaSwag eval (0 = all 10,042)
+    hellaswag_file: str = ""  # local .jsonl instead of the HF Hub copy (tests, offline)
     peak_flops: float = 0.0  # 0 = look up from the GPU name
 
     def model_config(self, vocab_size: int) -> GPTConfig:
@@ -140,7 +144,7 @@ PRESETS: dict[str, dict[str, Any]] = {
         data_dir="data/fineweb", n_layer=12, n_head=12, n_embd=768, block_size=1024,
         micro_batch_size=32, total_batch_tokens=524_288, max_tokens=2.5e9, warmup_steps=300,
         lr=6e-4, eval_interval=250, eval_iters=20, compile=True, sample_prompt="The meaning of",
-        out_dir="checkpoints/gpt2_124m",
+        hellaswag_every_tokens=250e6, out_dir="checkpoints/gpt2_124m",
     ),
     # Tier 3: SFT on top of a Tier 2 checkpoint (pass --init_from).
     "sft": dict(
@@ -285,6 +289,7 @@ class StepLog:
     elapsed_h: float
     est_cost_usd: float
     val_loss: float = float("nan")
+    hellaswag: float = float("nan")
 
 
 @dataclass
@@ -397,6 +402,7 @@ class Trainer:
         self.flops_per_token = self.raw_model.flops_per_token()
         self.hub = HubPusher(cfg.hub_repo) if cfg.hub_repo and self.master else None
         self.tokenizer = self._load_tokenizer()
+        self._hellaswag: list[dict] | None = None
         self._wandb = self._init_wandb()
 
     # ------------------------------------------------------------------ setup helpers
@@ -428,8 +434,13 @@ class Trainer:
         self.master = self.rank == 0
 
     def _load_tokenizer(self) -> Any:
+        """The data's tokenizer (needed for samples and HellaSwag); copied next to the checkpoints."""
         p = Path(self.cfg.data_dir) / "tokenizer.json"
-        if not (self.master and self.cfg.sample_tokens > 0 and p.exists()):
+        if not p.exists():
+            return None
+        if self.master:
+            shutil.copyfile(p, self.out / "tokenizer.json")
+        if not (self.cfg.sample_tokens > 0 or self.cfg.hellaswag_every_tokens > 0):
             return None
         from llm.bpe import Tokenizer
 
@@ -495,6 +506,36 @@ class Trainer:
         self.model.train()
         return float(total) / self.cfg.eval_iters
 
+    def _hellaswag_due(self) -> bool:
+        """True when this step crossed a multiple of ``hellaswag_every_tokens`` (or is the last step)."""
+        every = self.cfg.hellaswag_every_tokens
+        if every <= 0 or self.tokenizer is None:
+            return False
+        tbt = self.cfg.total_batch_tokens
+        crossed = (self.step * tbt) // every > ((self.step - 1) * tbt) // every
+        return bool(crossed or self.step == self.max_steps)
+
+    def run_hellaswag(self) -> float:
+        """HellaSwag acc_norm, examples split across DDP ranks; logged as its own CSV row."""
+        from llm.evaluate import hellaswag_eval, load_hellaswag
+
+        if self._hellaswag is None:
+            self._hellaswag = load_hellaswag(self.cfg.hellaswag_file or None, self.cfg.hellaswag_limit)
+        t0 = time.time()
+        r = hellaswag_eval(self.raw_model, self.tokenizer, self._hellaswag, self.device, rank=self.rank,
+                           world=self.world)
+        counts = torch.tensor([r["correct_norm"], r["n"]], device=self.device, dtype=torch.float64)
+        if self.ddp:
+            dist.all_reduce(counts)
+        acc = float(counts[0] / counts[1])
+        tokens = self.step * self.cfg.total_batch_tokens
+        if self.master:
+            print(f"step {self.step:>6} | HellaSwag acc_norm {acc:.4f} (n={int(counts[1])}, "
+                  f"{tokens/1e6:,.0f}M tokens) | {time.time() - t0:.1f}s")
+        self._log(StepLog(self.step, tokens, *[float("nan")] * 7, elapsed_h=self.elapsed_seconds() / 3600,
+                          est_cost_usd=self.cost_usd(), hellaswag=acc))
+        return acc
+
     @torch.no_grad()
     def sample(self) -> str:
         if self.tokenizer is None:
@@ -533,7 +574,7 @@ class Trainer:
         (self.out / "config.json").write_text(json.dumps({"model": self.model_cfg.to_dict(),
                                                           "train": dataclasses.asdict(self.cfg)}, indent=2))
         if self.hub is not None:
-            files = [self.out / n for n in ("last.pt", "best.pt", "config.json", "log.csv")]
+            files = [self.out / n for n in ("last.pt", "best.pt", "config.json", "log.csv", "tokenizer.json")]
             self.hub.push([f for f in files if f.exists()], f"step {self.step}")
 
     def save_best(self, val_loss: float) -> None:
@@ -542,6 +583,7 @@ class Trainer:
         if self.hub is not None:
             self.hub.wait()
         atomic_save({"model": self.raw_model.state_dict(), "model_config": self.model_cfg.to_dict(),
+                     "train_config": dataclasses.asdict(self.cfg),
                      "step": self.step, "val_loss": val_loss,
                      "tokens_seen": self.step * self.cfg.total_batch_tokens}, self.out / "best.pt")
 
@@ -643,6 +685,8 @@ class Trainer:
                 step_times.append(dt)
                 if self.on_step is not None:
                     self.on_step(self, self.step)
+                if self._hellaswag_due():
+                    self.run_hellaswag()
 
                 if self.step % cfg.log_interval == 0 and self.master:
                     tps = cfg.total_batch_tokens / dt

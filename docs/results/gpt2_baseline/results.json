@@ -1,0 +1,11 @@
+[
+  {
+    "model": "gpt2-124m (OpenAI)",
+    "source": "openai-community/gpt2",
+    "tokens_seen": null,
+    "params": 124439808,
+    "hellaswag_acc": 0.2848038239394543,
+    "hellaswag_acc_norm": 0.29715196176060543,
+    "hellaswag_n": 10042
+  }
+]

@@ -1,0 +1,58 @@
+"""Fixed prompts for qualitative evaluation (same prompts for every checkpoint)."""
+
+TINYSTORIES_PROMPTS = [
+    "Once upon a time",
+    "Lily wanted to go to the park, but",
+    "The little dog was sad because",
+    "Tom and his mom went to the store. They",
+    "One day, a big storm came and",
+    "Sara found a shiny key under her bed.",
+    "The cat and the bird were best friends.",
+    "Ben did not like to share his toys.",
+]
+
+WEB_PROMPTS = [
+    "The meaning of life is",
+    "Photosynthesis is the process by which",
+    "The French Revolution began in",
+    "To solve a quadratic equation, you",
+    "Water boils at",
+    "The most important skill for a software engineer is",
+    "In 1969, astronauts",
+    "A healthy diet should include",
+    "The difference between a virus and a bacterium is",
+    "Machine learning is",
+]
+
+CHAT_PROMPTS = [
+    "What is the capital of France?",
+    "Explain photosynthesis to a ten-year-old.",
+    "Give me three tips for better sleep.",
+    "Write a haiku about the ocean.",
+    "What is 12 times 7?",
+    "How do I boil an egg?",
+    "Translate 'good morning' into Spanish.",
+    "What is the difference between weather and climate?",
+    "Write a short poem about a cat.",
+    "Why is the sky blue?",
+    "Suggest a name for a pet goldfish.",
+    "What are the three states of matter?",
+    "Summarize the story of Cinderella in two sentences.",
+    "How can I improve my writing?",
+    "What is a prime number?",
+    "Give me a simple recipe for pancakes.",
+    "What does a computer's CPU do?",
+    "Write a polite email declining a meeting invitation.",
+    "What causes rain?",
+    "List four animals that live in the ocean.",
+    "How do vaccines work?",
+    "What should I pack for a weekend camping trip?",
+    "Explain what gravity is.",
+    "Tell me a fun fact about space.",
+    "How do I say thank you in Japanese?",
+    "What is the largest planet in our solar system?",
+    "Give me a motivational quote and explain it.",
+    "What is the water cycle?",
+    "How many continents are there? Name them.",
+    "Hi! How are you today?",
+]

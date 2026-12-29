@@ -22,10 +22,15 @@ code must be clean, tested, measured, cost-aware.
   laptop: debug (CPU), laptop_small (mb16: 49.9k tok/s, 2.25 GB), gpt2_124m shape 20 steps + budget stop + resume
   (docs/results/laptop_training.md). NOT yet validated: DDP/torchrun (fails on Windows: c10d rendezvous) and
   torch.compile -> need a Linux env (WSL Ubuntu has GPU but no torch; system Python 3.14 too new -> use a
-  pinned 3.11 venv, same as cloud/setup.sh). HellaSwag-during-training hook comes with stage 5.
-- Next: stage 5 evaluate.py (val loss/ppl, HellaSwag, GPT-2 124M under same eval, sample table);
-  run Tier 1 (laptop_small, ~1.8 h, $0) when convenient.
-- Then: evaluate -> SFT -> tools -> docs (SPEC.md). Build in stages; tests + commit + explanation each.
+  pinned 3.11 venv, same as cloud/setup.sh). (HellaSwag hook added in stage 5.)
+- Done + committed: stage 5 evaluation (llm/evaluate.py, llm/eval_prompts.py, scripts/evaluate.py,
+  tests/test_evaluate.py): val loss/ppl + bits/byte (tokenizer-independent; val text recovered from shards),
+  HellaSwag completion-style (HF Rowan/hellaswag val parquet; GitHub jsonl URL is 404), GPT-2 124M via our
+  own classes, sample + chat markdown tables. Trainer: HellaSwag every --hellaswag_every_tokens (gpt2_124m:
+  250M), tokenizer.json copied into out_dir. GPT-2 baseline: docs/results/gpt2_baseline/.
+- Next: stage 6 SFT run path (preset exists; needs a base checkpoint) -> stage 7 tools (sample.py, chat.py,
+  app.py, ablate.py, plot_logs.py, cloud/ incl. WSL/Linux validation of DDP + torch.compile) -> docs.
+  Tier 1 (laptop_small, ~1.8 h, $0) can run any time.
 - Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
 - Rust/MSVC toolchain installed; cargo is in %USERPROFILE%\.cargo\bin (add to PATH in new shells).
