@@ -26,17 +26,19 @@ def autocast_for(device: torch.device) -> Any:
 @torch.no_grad()
 def stream_text(model: GPT, tok: Tokenizer, prompt_ids: Sequence[int], max_new_tokens: int,
                 stop_ids: set[int], temperature: float = 0.8, top_k: int | None = 50,
-                top_p: float | None = None, seed: int | None = None, use_cache: bool = True) -> Iterator[str]:
+                top_p: float | None = None, seed: int | None = None, use_cache: bool = True,
+                amp: bool = True) -> Iterator[str]:
     """Yield decoded text pieces as tokens are sampled; stops at any of ``stop_ids``.
 
     A token can end in the middle of a multi-byte UTF-8 character, so bytes go
     through an incremental decoder and only complete characters are yielded.
+    ``amp=False`` runs in fp32 even on CUDA (bit-exact comparisons).
     """
     device = next(model.parameters()).device
     g = torch.Generator(device=device).manual_seed(seed) if seed is not None else None
     dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
     x = torch.tensor([list(prompt_ids)], device=device)
-    with autocast_for(device):
+    with autocast_for(device) if amp else contextlib.nullcontext():
         for t in model.stream(x, max_new_tokens, temperature=temperature, top_k=top_k, top_p=top_p,
                               use_cache=use_cache, stop_ids=stop_ids, generator=g):
             i = int(t)

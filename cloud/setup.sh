@@ -26,6 +26,18 @@ step() { echo; echo "=== [$(( $(date +%s) - T0 ))s] $*"; }
 step "GPU"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || echo "(no NVIDIA GPU visible)"
 
+step "C compiler (Triton, used by torch.compile, builds small launchers at runtime)"
+if command -v gcc >/dev/null; then
+  gcc --version | head -1
+elif sudo -n true 2>/dev/null; then
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential >/dev/null
+  gcc --version | head -1
+else
+  echo "WARNING: no gcc and no passwordless sudo. Run 'sudo apt-get install -y build-essential'"
+  echo "         or train with --compile false (slower)."
+fi
+
 step "uv ${UV_VERSION} + Python ${PYTHON_VERSION}"
 if ! command -v uv >/dev/null || [ "$(uv --version | awk '{print $2}')" != "${UV_VERSION}" ]; then
   curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
@@ -64,6 +76,20 @@ fi
 
 step "HellaSwag (pre-download so training never waits on it)"
 python -c "from llm.evaluate import load_hellaswag; print(len(load_hellaswag()), 'examples')"
+
+step "torch.compile check (fails here, not at the start of a paid run)"
+if python - <<'EOF'
+import torch
+if not torch.cuda.is_available():
+    print("no CUDA: skipped")
+else:
+    f = torch.compile(lambda x: torch.sin(x) * 2)
+    assert torch.allclose(f(torch.ones(8, device="cuda")), torch.sin(torch.ones(8, device="cuda")) * 2)
+    print("torch.compile OK")
+EOF
+then :; else
+  echo "######## torch.compile FAILED: fix it, or pass EXTRA=\"--compile false\" to the run scripts ########"
+fi
 
 if [ "${RUN_TESTS}" = "1" ]; then
   step "fast tests (model, data, trainer)"

@@ -41,8 +41,12 @@ code must be clean, tested, measured, cost-aware.
   parquet that can be deleted (C: had 33 GB free after the build).
 - Pre-flight PASSED (cloud/preflight.sh, 809 s, CPU): tests, shard integrity, 20-step Tier 2 shape on FineWeb,
   10+resume == 20 bit-exact, smoke report, 32k eval path + GPT-2, Hub push (throwaway repo deleted).
-- Tier 1 DONE: checkpoints/laptop_small, val loss 1.486 @ 327.7M tokens, 1.66 h, 55.7k tok/s, MFU ~36% (est. peak),
-  2.25 GB, $0. Still to do: full-val eval + samples, plots, KV-cache benchmark, torch.compile test in WSL.
+- Tier 1 DONE: checkpoints/laptop_small; full val 1.550 / ppl 4.71 / 0.525 bpb (GPT-2: 0.853 bpb on same text);
+  HellaSwag 0.272; 1.66 h, 55.7k tok/s, $0. docs/results/tier1/, docs/img/tier1_loss.png, docs/results/kv_cache.md
+  (KV cache exact in fp32; 4.1x on CPU at 480 tok, GPT-2 GPU 3.1x at 1000; small-model GPU decode dispatch-bound).
+- torch.compile in WSL NOT yet verified: fixed missing setuptools (pinned); WSL lacks gcc -> owner runs
+  `sudo apt-get install -y build-essential` in WSL, then rerun the compile comparison (RUNBOOK section 8).
+  setup.sh now installs build-essential when sudo is passwordless and runs a compile check before any training.
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: ablation night, docs, CI.
 - Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),

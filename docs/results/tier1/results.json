@@ -1,0 +1,33 @@
+[
+  {
+    "model": "laptop_small/best.pt",
+    "source": "checkpoints/laptop_small/best.pt",
+    "step": 5000,
+    "tokens_seen": 327680000,
+    "params": 13767552,
+    "val_loss": 1.5497049483753418,
+    "val_ppl": 4.710080260718276,
+    "bits_per_byte": 0.5249548838418552,
+    "val_tokens": 4512472,
+    "val_bytes": 19218350,
+    "docs": 21990,
+    "hellaswag_acc": 0.26638119896434975,
+    "hellaswag_acc_norm": 0.2720573590918144,
+    "hellaswag_n": 10042
+  },
+  {
+    "model": "gpt2-124m (OpenAI)",
+    "source": "openai-community/gpt2",
+    "tokens_seen": null,
+    "params": 124439808,
+    "val_loss": 2.385195488850875,
+    "val_ppl": 10.861185698110358,
+    "bits_per_byte": 0.8533533437520978,
+    "val_tokens": 4765917,
+    "val_bytes": 19218350,
+    "docs": 21990,
+    "hellaswag_acc": 0.2848038239394543,
+    "hellaswag_acc_norm": 0.29715196176060543,
+    "hellaswag_n": 10042
+  }
+]

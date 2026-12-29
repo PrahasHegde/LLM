@@ -24,7 +24,12 @@ from llm.inference import completion_ids, stream_text
 
 
 def benchmark(lm, prompt: str, lengths: list[int], device: torch.device) -> str:
-    """Markdown table of greedy decoding speed with vs without the KV cache."""
+    """Markdown table of greedy decoding speed with vs without the KV cache.
+
+    Runs in fp32: under bf16 the cached and recomputed attention round differently,
+    so greedy outputs can legitimately diverge after hundreds of tokens; fp32 makes
+    "identical" a test of the cache logic itself.
+    """
     model, tok = lm.model, lm.tok
     ids = completion_ids(tok, prompt)
     rows = ["| new tokens | no cache (tok/s) | KV cache (tok/s) | speed-up | identical |", "|---|---|---|---|---|"]
@@ -32,11 +37,11 @@ def benchmark(lm, prompt: str, lengths: list[int], device: torch.device) -> str:
         n = min(n, model.cfg.block_size - len(ids))
         outs, rates = [], []
         for use_cache in (False, True):
-            list(stream_text(model, tok, ids, 8, set(), temperature=0, use_cache=use_cache))  # warm-up
+            list(stream_text(model, tok, ids, 8, set(), temperature=0, use_cache=use_cache, amp=False))  # warm-up
             if device.type == "cuda":
                 torch.cuda.synchronize()
             t0 = time.perf_counter()
-            out = "".join(stream_text(model, tok, ids, n, set(), temperature=0, use_cache=use_cache))
+            out = "".join(stream_text(model, tok, ids, n, set(), temperature=0, use_cache=use_cache, amp=False))
             if device.type == "cuda":
                 torch.cuda.synchronize()
             rates.append(n / (time.perf_counter() - t0))

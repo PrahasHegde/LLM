@@ -74,8 +74,8 @@ def _tokens_axis(ax: plt.Axes) -> None:
         lambda x, _: f"{x / 1e9:.1f}B" if x >= 1e9 else f"{x / 1e6:.0f}M" if x >= 1e6 else f"{x / 1e3:.0f}k"))
 
 
-def _end_label(ax: plt.Axes, x: float, y: float, text: str) -> None:
-    ax.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center", color=TEXT, fontsize=9)
+def _end_label(ax: plt.Axes, x: float, y: float, text: str, dy: float = 0) -> None:
+    ax.annotate(text, (x, y), xytext=(6, dy), textcoords="offset points", va="center", color=TEXT, fontsize=9)
 
 
 def plot_loss(run: Path, out: Path, title: str | None) -> None:
@@ -86,15 +86,25 @@ def plot_loss(run: Path, out: Path, title: str | None) -> None:
         ax.plot(x, y, color=SERIES[0], alpha=0.25, linewidth=1)
         sm = ema(list(y))
         ax.plot(x, sm, color=SERIES[0], label="train (EMA)")
-        _end_label(ax, x[-1], sm[-1], f"train {sm[-1]:.3f}")
     if log["val_loss"]:
-        x, y = zip(*log["val_loss"])
-        ax.plot(x, y, color=SERIES[1], marker="o", markersize=4, label="validation")
-        _end_label(ax, x[-1], y[-1], f"val {y[-1]:.3f}")
+        xv, yv = zip(*log["val_loss"])
+        ax.plot(xv, yv, color=SERIES[1], marker="o", markersize=4, label="validation")
     vals = [v for _, v in log["loss"] + log["val_loss"]]
     if vals:  # the first steps (loss ~ ln V) would flatten everything else
         lo, hi = min(vals), sorted(vals)[int(len(vals) * 0.98)]
         ax.set_ylim(lo - 0.05 * (hi - lo), min(hi, lo + 3.0))
+    # End labels; pushed apart vertically when the two final values are close.
+    ends = []
+    if log["loss"]:
+        ends.append((x[-1], sm[-1], f"train {sm[-1]:.3f}"))
+    if log["val_loss"]:
+        ends.append((xv[-1], yv[-1], f"val {yv[-1]:.3f}"))
+    y0, y1 = ax.get_ylim()
+    close = len(ends) == 2 and abs(ends[0][1] - ends[1][1]) < 0.05 * (y1 - y0)
+    for ex, ey, txt in ends:
+        other = [e[1] for e in ends if e[2] != txt]
+        dy = (7 if ey >= other[0] else -7) if close else 0
+        _end_label(ax, ex, ey, txt, dy)
     ax.set_ylabel("cross-entropy loss (nats/token)")
     ax.set_title(title or f"Loss: {run.name}")
     ax.legend(loc="upper right")
