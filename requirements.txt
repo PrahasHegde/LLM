@@ -1,0 +1,15 @@
+# Pinned to the versions validated on the laptop (Windows, Python 3.11).
+# torch: install the CUDA build first, e.g.
+#   pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+torch==2.5.1
+numpy==2.4.6
+regex==2026.9.10
+tqdm==4.70.1
+matplotlib==3.10.7
+datasets==5.0.0
+huggingface_hub==1.31.0
+safetensors==0.8.0
+pyarrow==23.0.1
+gradio==6.5.1
+pytest==9.2.0
+maturin>=1.5,<2

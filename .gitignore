@@ -1,0 +1,30 @@
+# data and artifacts (large; live on the HF Hub, not in git)
+data/
+checkpoints/
+logs/
+wandb/
+*.bin
+*.pt
+*.safetensors
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+
+# rust
+fastbpe/target/
+*.pyd
+*.so
+
+# secrets / editors
+.env
+.claude/settings.local.json
+.vscode/
+.idea/
+fastbpe/dist/
