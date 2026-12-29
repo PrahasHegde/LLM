@@ -37,8 +37,10 @@ code must be clean, tested, measured, cost-aware.
   KV-cache benchmark, Tier 1 eval + plots into docs/results + docs/img.
 - SFT data DONE: data/sft (49,972 train convs, 46.7M tokens, 33.4M trained; 1,000 val), uploaded to private HF
   dataset prahasH10/smol-smoltalk-sft-bpe32k. Mask verified by decoding an example.
-- FineWeb build running (log: logs/fineweb.log; resumable: rerun same command): tokenizer 32768 trained in 40 s on
-  203 MB, 4.61 bytes/token on val; uploads to private HF dataset prahasH10/fineweb-edu-2.5B-bpe32k when done.
+- FineWeb DONE: data/fineweb = val_000000.bin (10.5M tok) + train_000001..025.bin (2.500B tok, ~100M each),
+  4.7 GB, 4.64 bytes/token, encoded in 880 s; tokenizer 32768 trained in 40 s on 203 MB. Uploaded and verified
+  (all files, sizes match) to private HF dataset prahasH10/fineweb-edu-2.5B-bpe32k. HF cache holds ~8.6 GB of
+  parquet that can be deleted (C: had 33 GB free after the build).
 - Not done (pre-flight for cloud): Hub push test, repo on GitHub (no remote yet). Then: ablation night, docs, CI.
 - Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
