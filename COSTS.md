@@ -1,0 +1,10 @@
+# Costs
+
+Hard cap **$50** (target < $30). Phase budgets: Tier 2 <= $20, Tier 3 <= $5.
+GPU: A100 80GB on Brev @ $1.68/h. Storage on the instance and any other charges are added as billed.
+
+| date | session | where | GPU-hours | $ | cumulative $ | remaining $ | notes |
+|---|---|---|---|---|---|---|---|
+| 2026-12-29 | stages 1-3 (tokenizer, model, data prep) | laptop | 0 | 0.00 | 0.00 | 50.00 | all tokenization on the laptop |
+
+Rules: every cloud session gets a row (start/stop time from the Brev console, not from the script's estimate).

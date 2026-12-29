@@ -11,6 +11,21 @@ code must be clean, tested, measured, cost-aware.
   Lambda $2.39/h "no stop/start"; 24 GB A10G-class AWS $1.21/h ~3x slower). Default `--gpu_price_per_hour 1.68`.
 - Cost plan: Tier 2 (2.5B tok) ~4.1-5.3 h = ~$9-11 incl. smoke+contingency; 5B extension +$7-9 only with OK.
 
+## Status (update at the end of every stage)
+- Done + committed: stage 1 tokenizer, stage 2 model, stage 3 data (llm/data.py TokenLoader with exact
+  resume + SFT masks, llm/sft_data.py chat template, scripts/prepare_data.py, prepare_fineweb.py,
+  prepare_sft.py; tokenizer benchmark in docs/results/tokenizer_benchmark.md).
+- Local data: data/tinystories/{tokenizer.json, train.bin (448.2M tok), val.bin (4.5M tok), meta.json}.
+  FineWeb (2.5B tok, vocab 32768) and SFT data NOT built yet: both scripts smoke-tested on tiny sizes only.
+  One FineWeb parquet (2.15 GB) is in the HF cache. Full run: ~14 GB download, ~5 GB of shards.
+- In progress: stage 4 train.py.
+- Then: evaluate -> SFT -> tools -> docs (SPEC.md). Build in stages; tests + commit + explanation each.
+- Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
+  never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
+- Rust/MSVC toolchain installed; cargo is in %USERPROFILE%\.cargo\bin (add to PATH in new shells).
+  Rebuild encoder: `python -m maturin build --release -m fastbpe/Cargo.toml -o fastbpe/dist`
+  then `pip install --force-reinstall fastbpe/dist/*.whl`.
+
 ## Rules
 - Cloud time only for runs already proven on the laptop. Tokenize / test / eval / plot / docs on the laptop.
 - No HF transformers model classes/Trainer, tiktoken or sentencepiece in the core.
