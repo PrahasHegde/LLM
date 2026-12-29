@@ -35,8 +35,11 @@ code must be clean, tested, measured, cost-aware.
   1 process (found + fixed: Gloo has no ReduceOp.AVG). WSL venv: ~/llm-venv.
 - Tier 1 running/ran: checkpoints/laptop_small (log: logs/tier1.log). After it: torch.compile test on GPU in WSL,
   KV-cache benchmark, Tier 1 eval + plots into docs/results + docs/img.
-- Not done (pre-flight for cloud): FineWeb 2.5B build + upload, SFT data build + upload, Hub push test, repo on
-  GitHub (no remote yet; HF user is logged in on the laptop). Then: ablation night, docs stage, CI.
+- SFT data DONE: data/sft (49,972 train convs, 46.7M tokens, 33.4M trained; 1,000 val), uploaded to private HF
+  dataset prahasH10/smol-smoltalk-sft-bpe32k. Mask verified by decoding an example.
+- FineWeb build running (log: logs/fineweb.log; resumable: rerun same command): tokenizer 32768 trained in 40 s on
+  203 MB, 4.61 bytes/token on val; uploads to private HF dataset prahasH10/fineweb-edu-2.5B-bpe32k when done.
+- Not done (pre-flight for cloud): Hub push test, repo on GitHub (no remote yet). Then: ablation night, docs, CI.
 - Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
 - Rust/MSVC toolchain installed; cargo is in %USERPROFILE%\.cargo\bin (add to PATH in new shells).

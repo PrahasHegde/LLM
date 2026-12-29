@@ -27,20 +27,23 @@ from llm.sft_data import render_chat, valid_conversation
 
 
 def build(tok: Tokenizer, rows: list[dict], out: Path, split: str) -> dict:
-    ids: list[int] = []
-    mask: list[int] = []
+    """Render, mask and write one split. Per-conversation uint16/uint8 arrays keep RAM small
+    (Python int lists cost ~36 bytes per token; ~55M tokens would need several GB)."""
+    ids: list[np.ndarray] = []
+    mask: list[np.ndarray] = []
     kept = 0
     for row in tqdm(rows, desc=split):
         msgs = [{"role": m["role"], "content": m["content"]} for m in row["messages"]]
         if not valid_conversation(msgs):
             continue
         a, b = render_chat(tok, msgs)
-        ids += a
-        mask += b
+        ids.append(np.asarray(a, dtype=np.uint16))
+        mask.append(np.asarray(b, dtype=np.uint8))
         kept += 1
-    write_tokens(out / f"sft_{split}.bin", np.array(ids))
-    np.array(mask, dtype=np.uint8).tofile(out / f"sft_{split}_mask.bin")
-    return {"conversations": kept, "tokens": len(ids), "trained_tokens": int(sum(mask))}
+    all_ids, all_mask = np.concatenate(ids), np.concatenate(mask)
+    write_tokens(out / f"sft_{split}.bin", all_ids)
+    all_mask.tofile(out / f"sft_{split}_mask.bin")
+    return {"conversations": kept, "tokens": int(all_ids.size), "trained_tokens": int(all_mask.sum())}
 
 
 def main() -> None:
