@@ -44,12 +44,15 @@ code must be clean, tested, measured, cost-aware.
 - Tier 1 DONE: checkpoints/laptop_small; full val 1.550 / ppl 4.71 / 0.525 bpb (GPT-2: 0.853 bpb on same text);
   HellaSwag 0.272; 1.66 h, 55.7k tok/s, $0. docs/results/tier1/, docs/img/tier1_loss.png, docs/results/kv_cache.md
   (KV cache exact in fp32; 4.1x on CPU at 480 tok, GPT-2 GPU 3.1x at 1000; small-model GPU decode dispatch-bound).
-- torch.compile in WSL NOT yet verified: fixed missing setuptools (pinned); WSL lacks gcc -> owner runs
-  `sudo apt-get install -y build-essential` in WSL, then rerun the compile comparison (RUNBOOK section 8).
-  setup.sh now installs build-essential when sudo is passwordless and runs a compile check before any training.
+- torch.compile VERIFIED in WSL: 1.93x tokens/s (112k vs 58k), 1.56 vs 2.30 GB, identical loss (laptop_small).
+  Ablations should run in WSL with --compile true (~2x faster). setup.sh: pins setuptools; gcc via apt if
+  passwordless sudo, else Zig cc from PyPI as venv-local `gcc`; compile check before training. Full setup in WSL
+  re-verified (103 s with warm uv cache). WSL user password is forgotten (owner can reset it from PowerShell:
+  `wsl -d Ubuntu -u root passwd <user>`).
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: ablation night, docs, CI.
-- Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
+- Lessons: on Windows, Python write_text() writes CRLF; .sh files must be LF (tests/test_repo.py checks;
+  Git Bash hides the CR, check with `wsl file`). Iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
 - Rust/MSVC toolchain installed; cargo is in %USERPROFILE%\.cargo\bin (add to PATH in new shells).
   Rebuild encoder: `python -m maturin build --release -m fastbpe/Cargo.toml -o fastbpe/dist`

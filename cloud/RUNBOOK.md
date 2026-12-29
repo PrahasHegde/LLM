@@ -88,7 +88,7 @@ using the console's start/stop times, not the script's estimate.
 ```bash
 wsl -d Ubuntu
 cd /mnt/c/dev/llm-from-scratch
-VENV=$HOME/llm-venv DATA=none bash cloud/setup.sh
+VENV=$HOME/llm-venv DATA=none bash cloud/setup.sh   # no gcc + no sudo -> uses Zig's cc from PyPI
 source ~/llm-venv/bin/activate
 torchrun --standalone --nproc_per_node 2 scripts/train.py --preset debug --max_steps 20 --out_dir /tmp/ddp
 python scripts/train.py --preset laptop_small --compile true --max_steps 30 --eval_interval 1000 \
