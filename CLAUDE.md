@@ -18,7 +18,13 @@ code must be clean, tested, measured, cost-aware.
 - Local data: data/tinystories/{tokenizer.json, train.bin (448.2M tok), val.bin (4.5M tok), meta.json}.
   FineWeb (2.5B tok, vocab 32768) and SFT data NOT built yet: both scripts smoke-tested on tiny sizes only.
   One FineWeb parquet (2.15 GB) is in the HF cache. Full run: ~14 GB download, ~5 GB of shards.
-- In progress: stage 4 train.py.
+- Done + committed: stage 4 train.py (llm/trainer.py + scripts/train.py, tests/test_trainer.py). Validated on
+  laptop: debug (CPU), laptop_small (mb16: 49.9k tok/s, 2.25 GB), gpt2_124m shape 20 steps + budget stop + resume
+  (docs/results/laptop_training.md). NOT yet validated: DDP/torchrun (fails on Windows: c10d rendezvous) and
+  torch.compile -> need a Linux env (WSL Ubuntu has GPU but no torch; system Python 3.14 too new -> use a
+  pinned 3.11 venv, same as cloud/setup.sh). HellaSwag-during-training hook comes with stage 5.
+- Next: stage 5 evaluate.py (val loss/ppl, HellaSwag, GPT-2 124M under same eval, sample table);
+  run Tier 1 (laptop_small, ~1.8 h, $0) when convenient.
 - Then: evaluate -> SFT -> tools -> docs (SPEC.md). Build in stages; tests + commit + explanation each.
 - Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
