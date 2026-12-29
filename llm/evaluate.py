@@ -30,8 +30,9 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from llm.bpe import END, Tokenizer
+from llm.bpe import Tokenizer
 from llm.data import list_shards
+from llm.inference import autocast_for, chat_ids, chat_stop_ids, completion_ids, stream_text
 from llm.model import GPT, GPTConfig
 
 GPT2_REPO = "openai-community/gpt2"
@@ -96,15 +97,6 @@ def load_checkpoint(spec: str, device: str | torch.device = "cpu", tokenizer: st
 def load_model(spec: str, device: str | torch.device = "cpu", tokenizer: str | None = None) -> LoadedModel:
     """``gpt2`` for the OpenAI baseline, otherwise one of our checkpoints."""
     return load_gpt2(device) if spec == "gpt2" else load_checkpoint(spec, device, tokenizer)
-
-
-def autocast_for(device: torch.device) -> Any:
-    if device.type == "cuda":
-        dt = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-        return torch.autocast("cuda", dtype=dt)
-    import contextlib
-
-    return contextlib.nullcontext()
 
 
 # ----------------------------------------------------------------------- encoding help
@@ -290,40 +282,18 @@ def _md(text: str) -> str:
     return text.replace("|", "\\|").replace("\r", "").replace("\n", "<br>").strip()
 
 
-@torch.no_grad()
 def complete(lm: LoadedModel, prompt: str, max_new_tokens: int = 80, temperature: float = 0.8,
-             top_k: int | None = 50, seed: int = 0, device: str | torch.device = "cpu") -> str:
-    device = torch.device(device)
-    ids = [lm.tok.eot_id] + lm.tok.encode_ordinary(prompt)
-    g = torch.Generator(device=device).manual_seed(seed)
-    out: list[int] = []
-    with autocast_for(device):
-        for t in lm.model.stream(torch.tensor([ids], device=device), max_new_tokens, temperature=temperature,
-                                 top_k=top_k, stop_ids={lm.tok.eot_id}, generator=g):
-            if int(t) == lm.tok.eot_id:
-                break
-            out.append(int(t))
-    return lm.tok.decode(out)
+             top_k: int | None = 50, seed: int = 0, device: str | torch.device | None = None) -> str:
+    """Seeded completion of ``prompt`` (stops at ``<|endoftext|>``)."""
+    return "".join(stream_text(lm.model, lm.tok, completion_ids(lm.tok, prompt), max_new_tokens,
+                               {lm.tok.eot_id}, temperature, top_k, seed=seed))
 
 
-@torch.no_grad()
 def chat_reply(lm: LoadedModel, user: str, max_new_tokens: int = 150, temperature: float = 0.7,
-               top_k: int | None = 50, seed: int = 0, device: str | torch.device = "cpu") -> str:
+               top_k: int | None = 50, seed: int = 0, device: str | torch.device | None = None) -> str:
     """One assistant turn with the SFT chat template; stops at ``<|end|>``."""
-    from llm.sft_data import render_chat
-
-    device = torch.device(device)
-    ids, _ = render_chat(lm.tok, [{"role": "user", "content": user}], add_generation_prompt=True)
-    stop = {lm.tok.special_tokens[END], lm.tok.eot_id}
-    g = torch.Generator(device=device).manual_seed(seed)
-    out: list[int] = []
-    with autocast_for(device):
-        for t in lm.model.stream(torch.tensor([ids], device=device), max_new_tokens, temperature=temperature,
-                                 top_k=top_k, stop_ids=stop, generator=g):
-            if int(t) in stop:
-                break
-            out.append(int(t))
-    return lm.tok.decode(out)
+    return "".join(stream_text(lm.model, lm.tok, chat_ids(lm.tok, [{"role": "user", "content": user}]),
+                               max_new_tokens, chat_stop_ids(lm.tok), temperature, top_k, seed=seed))
 
 
 def comparison_table(header: str, prompts: Sequence[str], columns: dict[str, Sequence[str]]) -> str:

@@ -1,0 +1,223 @@
+"""Plots from training logs (log.csv written by the trainer).
+
+    loss      one run: train loss (raw + smoothed) and val loss vs tokens, LR in its own panel
+    compare   val loss vs tokens for several runs (e.g. Tier 1 vs Tier 2)
+    ablation  val loss vs tokens per ablation variant (mean over seeds) + final-loss bars
+    hellaswag HellaSwag acc_norm vs tokens, with OpenAI GPT-2 124M as a reference line
+
+Examples:
+    python scripts/plot_logs.py loss checkpoints/laptop_small --out docs/img/tier1_loss.png
+    python scripts/plot_logs.py ablation checkpoints/ablation --out docs/img/ablation.png
+    python scripts/plot_logs.py hellaswag checkpoints/gpt2_124m --out docs/img/hellaswag.png \
+        --baseline docs/results/gpt2_baseline/results.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import statistics
+from collections import defaultdict
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+# Validated categorical palette (light mode), assigned in this fixed order by entity, never cycled.
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+TEXT, TEXT2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
+ABLATION_ORDER = ["baseline", "learned_pos", "layernorm", "gelu_mlp", "gpt2_style", "gqa"]
+
+plt.rcParams.update({
+    "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
+    "axes.edgecolor": GRID, "axes.labelcolor": TEXT2, "xtick.color": TEXT2, "ytick.color": TEXT2,
+    "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.spines.top": False,
+    "axes.spines.right": False, "axes.titlesize": 12, "axes.titlecolor": TEXT, "axes.titleweight": "bold",
+    "axes.titlelocation": "left", "font.size": 10, "legend.frameon": False, "lines.linewidth": 2,
+    "legend.labelcolor": TEXT,
+})
+
+
+def read_log(run: Path) -> dict[str, list[tuple[float, float]]]:
+    """``{column: [(tokens, value), ...]}`` for loss, val_loss, lr, hellaswag (NaN rows skipped)."""
+    out: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    with open(run / "log.csv") as f:
+        for r in csv.DictReader(f):
+            for col in ("loss", "val_loss", "lr", "hellaswag"):
+                v = float(r.get(col, "nan") or "nan")
+                if not math.isnan(v):
+                    out[col].append((float(r["tokens"]), v))
+    return out
+
+
+def ema(values: list[float], alpha: float | None = None) -> list[float]:
+    """Exponential moving average with bias correction (no warm-up dip).
+
+    Default span ~2% of the points, so the smoothed curve doesn't lag on short logs.
+    """
+    if alpha is None:
+        alpha = 2 / (max(1, len(values) // 50) + 1)
+    out, m = [], 0.0
+    for i, v in enumerate(values, 1):
+        m = (1 - alpha) * m + alpha * v
+        out.append(m / (1 - (1 - alpha) ** i))
+    return out
+
+
+def _tokens_axis(ax: plt.Axes) -> None:
+    ax.set_xlabel("training tokens")
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(
+        lambda x, _: f"{x / 1e9:.1f}B" if x >= 1e9 else f"{x / 1e6:.0f}M" if x >= 1e6 else f"{x / 1e3:.0f}k"))
+
+
+def _end_label(ax: plt.Axes, x: float, y: float, text: str) -> None:
+    ax.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center", color=TEXT, fontsize=9)
+
+
+def plot_loss(run: Path, out: Path, title: str | None) -> None:
+    log = read_log(run)
+    fig, (ax, ax_lr) = plt.subplots(2, 1, figsize=(8, 6), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
+    if log["loss"]:
+        x, y = zip(*log["loss"])
+        ax.plot(x, y, color=SERIES[0], alpha=0.25, linewidth=1)
+        sm = ema(list(y))
+        ax.plot(x, sm, color=SERIES[0], label="train (EMA)")
+        _end_label(ax, x[-1], sm[-1], f"train {sm[-1]:.3f}")
+    if log["val_loss"]:
+        x, y = zip(*log["val_loss"])
+        ax.plot(x, y, color=SERIES[1], marker="o", markersize=4, label="validation")
+        _end_label(ax, x[-1], y[-1], f"val {y[-1]:.3f}")
+    vals = [v for _, v in log["loss"] + log["val_loss"]]
+    if vals:  # the first steps (loss ~ ln V) would flatten everything else
+        lo, hi = min(vals), sorted(vals)[int(len(vals) * 0.98)]
+        ax.set_ylim(lo - 0.05 * (hi - lo), min(hi, lo + 3.0))
+    ax.set_ylabel("cross-entropy loss (nats/token)")
+    ax.set_title(title or f"Loss: {run.name}")
+    ax.legend(loc="upper right")
+    if log["lr"]:
+        x, y = zip(*log["lr"])
+        ax_lr.plot(x, y, color=TEXT2, linewidth=1.5)
+    ax_lr.set_ylabel("learning rate")
+    ax_lr.ticklabel_format(axis="y", style="sci", scilimits=(-3, -3))
+    _tokens_axis(ax_lr)
+    _save(fig, out)
+
+
+def plot_compare(runs: list[Path], out: Path, title: str | None) -> None:
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for i, run in enumerate(runs):
+        log = read_log(run)
+        if not log["val_loss"]:
+            continue
+        x, y = zip(*log["val_loss"])
+        ax.plot(x, y, color=SERIES[i], marker="o", markersize=3, label=run.name)
+        _end_label(ax, x[-1], y[-1], f"{run.name} {y[-1]:.3f}")
+    ax.set_ylabel("validation loss")
+    ax.set_title(title or "Validation loss")
+    ax.legend()
+    _tokens_axis(ax)
+    _save(fig, out)
+
+
+def plot_ablation(sweep: Path, out: Path, title: str | None) -> None:
+    by_variant: dict[str, list[list[tuple[float, float]]]] = defaultdict(list)
+    for d in sorted(sweep.iterdir()):
+        if (d / "log.csv").exists() and "_s" in d.name:
+            by_variant[d.name.rsplit("_s", 1)[0]].append(read_log(d)["val_loss"])
+    order = [v for v in ABLATION_ORDER if v in by_variant] + sorted(set(by_variant) - set(ABLATION_ORDER))
+    fig, (ax, ax_bar) = plt.subplots(1, 2, figsize=(12, 4.8), gridspec_kw={"width_ratios": [3, 2]})
+    finals: list[tuple[str, float, float, str]] = []
+    for v in order:
+        color = SERIES[(ABLATION_ORDER.index(v) if v in ABLATION_ORDER else len(ABLATION_ORDER)) % len(SERIES)]
+        curves = [c for c in by_variant[v] if c]
+        n = min(len(c) for c in curves)
+        xs = [p[0] for p in curves[0][:n]]
+        mean = [statistics.mean(c[i][1] for c in curves) for i in range(n)]
+        ax.plot(xs, mean, color=color, label=f"{v} (n={len(curves)})")
+        last = [c[n - 1][1] for c in curves]
+        finals.append((v, statistics.mean(last), statistics.stdev(last) if len(last) > 1 else 0.0, color))
+    tail = [m for _, m, _, _ in finals]
+    if tail:  # zoom on the part of the curves where variants differ
+        ax.set_ylim(min(tail) - 0.15, min(tail) + 0.85)
+    ax.set_ylabel("validation loss (mean over seeds)")
+    ax.set_title(title or "Ablations: validation loss")
+    ax.legend(fontsize=9)
+    _tokens_axis(ax)
+    # Dot + error bar, not bars: the interesting range is far from 0, and a truncated bar misleads.
+    for i, (v, m, sd, color) in enumerate(finals):
+        ax_bar.errorbar(m, i, xerr=sd, fmt="o", color=color, markersize=8, markeredgecolor=SURFACE,
+                        markeredgewidth=2, ecolor=TEXT2, elinewidth=1.5, capsize=3)
+        ax_bar.annotate(f"{m:.3f}" + (f" ± {sd:.3f}" if sd else ""), (m + sd, i), xytext=(8, 0),
+                        textcoords="offset points", va="center", color=TEXT, fontsize=9)
+    if finals:
+        lo = min(f[1] - f[2] for f in finals)
+        hi = max(f[1] + f[2] for f in finals)
+        pad = hi - lo + 1e-3
+        ax_bar.set_xlim(lo - 0.15 * pad, hi + 0.6 * pad)
+    ax_bar.set_yticks(range(len(finals)), [f[0] for f in finals])
+    ax_bar.set_ylim(len(finals) - 0.5, -0.5)
+    ax_bar.grid(axis="y", visible=False)
+    ax_bar.set_xlabel("final validation loss (mean ± std over seeds)")
+    ax_bar.set_title("Final loss")
+    _save(fig, out)
+
+
+def plot_hellaswag(runs: list[Path], out: Path, baseline: Path | None, title: str | None) -> None:
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for i, run in enumerate(runs):
+        pts = read_log(run)["hellaswag"]
+        if not pts:
+            continue
+        x, y = zip(*pts)
+        ax.plot(x, y, color=SERIES[i], marker="o", markersize=4, label=run.name)
+        _end_label(ax, x[-1], y[-1], f"{y[-1]:.3f}")
+    if baseline and baseline.exists():
+        for r in json.loads(baseline.read_text()):
+            if r.get("hellaswag_acc_norm") is not None:
+                ax.axhline(r["hellaswag_acc_norm"], color=TEXT2, linestyle="--", linewidth=1.5)
+                ax.annotate(f"{r['model']}: {r['hellaswag_acc_norm']:.3f}", (0.01, r["hellaswag_acc_norm"]),
+                            xycoords=("axes fraction", "data"), xytext=(0, 4), textcoords="offset points",
+                            color=TEXT2, fontsize=9)
+    ax.axhline(0.25, color=GRID, linewidth=1)
+    ax.annotate("random: 0.25", (0.01, 0.25), xycoords=("axes fraction", "data"), xytext=(0, 4),
+                textcoords="offset points", color=TEXT2, fontsize=9)
+    ax.set_ylabel("HellaSwag acc_norm")
+    ax.set_title(title or "HellaSwag (10,042 val examples)")
+    if len(runs) > 1:
+        ax.legend()
+    _tokens_axis(ax)
+    _save(fig, out)
+
+
+def _save(fig: plt.Figure, out: Path) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("kind", choices=["loss", "compare", "ablation", "hellaswag"])
+    ap.add_argument("runs", type=Path, nargs="+", help="run directories (ablation: the sweep directory)")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--title")
+    ap.add_argument("--baseline", type=Path, default=Path("docs/results/gpt2_baseline/results.json"))
+    args = ap.parse_args(argv)
+    if args.kind == "loss":
+        plot_loss(args.runs[0], args.out, args.title)
+    elif args.kind == "compare":
+        plot_compare(args.runs, args.out, args.title)
+    elif args.kind == "ablation":
+        plot_ablation(args.runs[0], args.out, args.title)
+    else:
+        plot_hellaswag(args.runs, args.out, args.baseline, args.title)
+
+
+if __name__ == "__main__":
+    main()

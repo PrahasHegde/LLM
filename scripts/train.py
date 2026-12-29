@@ -64,6 +64,7 @@ def config_from_args(argv: list[str] | None = None) -> TrainConfig:
 
 
 def main(argv: list[str] | None = None) -> None:
+    sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]  # live logs when redirected
     cfg = config_from_args(argv)
     print(json.dumps(dataclasses.asdict(cfg), indent=None))
     res = train(cfg)

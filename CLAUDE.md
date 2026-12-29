@@ -28,9 +28,15 @@ code must be clean, tested, measured, cost-aware.
   HellaSwag completion-style (HF Rowan/hellaswag val parquet; GitHub jsonl URL is 404), GPT-2 124M via our
   own classes, sample + chat markdown tables. Trainer: HellaSwag every --hellaswag_every_tokens (gpt2_124m:
   250M), tokenizer.json copied into out_dir. GPT-2 baseline: docs/results/gpt2_baseline/.
-- Next: stage 6 SFT run path (preset exists; needs a base checkpoint) -> stage 7 tools (sample.py, chat.py,
-  app.py, ablate.py, plot_logs.py, cloud/ incl. WSL/Linux validation of DDP + torch.compile) -> docs.
-  Tier 1 (laptop_small, ~1.8 h, $0) can run any time.
+- Done + committed: stage 7 tools: llm/inference.py (streaming, UTF-8 safe), scripts/sample.py (--benchmark KV
+  cache), chat.py, app.py (Gradio, repo root), ablate.py (resumable sweep, 6 variants x 2 seeds), plot_logs.py,
+  cloud/ (setup.sh, run_tier2.sh, run_tier3.sh, requirements-cloud.txt, RUNBOOK.md with pre-flight checklist).
+  Linux validated in WSL: setup.sh 385 s on home internet; 2-proc DDP (gloo) gives the identical train loss as
+  1 process (found + fixed: Gloo has no ReduceOp.AVG). WSL venv: ~/llm-venv.
+- Tier 1 running/ran: checkpoints/laptop_small (log: logs/tier1.log). After it: torch.compile test on GPU in WSL,
+  KV-cache benchmark, Tier 1 eval + plots into docs/results + docs/img.
+- Not done (pre-flight for cloud): FineWeb 2.5B build + upload, SFT data build + upload, Hub push test, repo on
+  GitHub (no remote yet; HF user is logged in on the laptop). Then: ablation night, docs stage, CI.
 - Lessons: iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
 - Rust/MSVC toolchain installed; cargo is in %USERPROFILE%\.cargo\bin (add to PATH in new shells).

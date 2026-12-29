@@ -1,0 +1,9 @@
+# Training-only dependencies for the cloud instance (no gradio/matplotlib/datasets: faster setup).
+# torch is installed separately by setup.sh from the CUDA wheel index.
+numpy==2.4.6
+regex==2026.9.10
+tqdm==4.70.1
+huggingface_hub==1.31.0
+safetensors==0.8.0
+pyarrow==23.0.1
+pytest==9.2.0

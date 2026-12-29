@@ -502,7 +502,8 @@ class Trainer:
                 _, loss = self.model(x, y)
             total += loss.float()
         if self.ddp:
-            dist.all_reduce(total, op=dist.ReduceOp.AVG)
+            dist.all_reduce(total)  # SUM then / world: Gloo (CPU DDP) has no AVG
+            total /= self.world
         self.model.train()
         return float(total) / self.cfg.eval_iters
 
@@ -621,7 +622,8 @@ class Trainer:
                 loss_acc += loss.detach()
                 self.scaler.scale(loss).backward()
         if self.ddp:
-            dist.all_reduce(loss_acc, op=dist.ReduceOp.AVG)
+            dist.all_reduce(loss_acc)
+            loss_acc /= self.world
         self.scaler.unscale_(self.optimizer)
         norm = torch.nn.utils.clip_grad_norm_(self.raw_model.parameters(), cfg.grad_clip)
         self.scaler.step(self.optimizer)
