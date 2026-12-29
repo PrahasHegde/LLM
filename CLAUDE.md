@@ -52,6 +52,9 @@ code must be clean, tested, measured, cost-aware.
 - Ablation sweep RUNNING since 2026-12-29 (WSL, compile): `wsl -d Ubuntu -- bash /mnt/c/dev/llm-from-scratch/cloud/run_ablations_wsl.sh`
   (resumable: rerun = skip finished runs, resume partial). 12 runs x 8000 steps x 32,768 tok (262M), ~132k tok/s,
   ~33 min/run, ~6.8 h total. Log: logs/ablation.log; results: docs/results/ablation.md, docs/img/ablation.png.
+- Docs stage DONE (committed): README.md (real Tier 1/GPT-2 numbers, Tier 2/3 + ablations as placeholders),
+  docs/developer_guide.md (22 sections, 37 interview Q&A, only measured/computed numbers), .github/workflows/ci.yml
+  (CPU torch, builds fastbpe, pytest; untested until a GitHub remote exists). Fill README ablation table when sweep ends.
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: ablation night, docs, CI.
 - Lessons: on Windows, Python write_text() writes CRLF; .sh files must be LF (tests/test_repo.py checks;
