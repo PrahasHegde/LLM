@@ -28,5 +28,15 @@ Loss curve: docs/img/tier1_loss.png.
 
 ## torch.compile in WSL2 (same GPU)
 
-Eager in WSL: 58.2k tokens/s (laptop_small, steps 10-40). torch.compile not yet measured: Triton needed
-`setuptools` (now pinned in cloud/requirements-cloud.txt) and a C compiler (`build-essential`, missing in WSL).
+laptop_small, 60 steps, same seed, WSL2 Ubuntu, torch 2.5.1, bf16:
+
+| | eager | torch.compile |
+|---|---|---|
+| tokens/s (steps 10-60) | 57.4k-58.4k | 109.4k-113.2k (1.93x) |
+| peak memory | 2.30 GB | 1.56 GB |
+| val loss at step 60 | 4.8056 | 4.8056 |
+| wall time incl. compilation | 72.8 s | 69.1 s |
+
+Compiled MFU reads ~72%, which means the 15 TFLOP/s peak used for this GPU is an underestimate: treat laptop
+MFU as relative only. Getting there needed `setuptools` (Triton imports it; uv venvs lack it) and a C compiler
+(WSL had none; Zig's `cc` from PyPI works). cloud/setup.sh now handles both and checks compile before training.

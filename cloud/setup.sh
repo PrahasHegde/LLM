@@ -34,8 +34,8 @@ elif sudo -n true 2>/dev/null; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential >/dev/null
   gcc --version | head -1
 else
-  echo "WARNING: no gcc and no passwordless sudo. Run 'sudo apt-get install -y build-essential'"
-  echo "         or train with --compile false (slower)."
+  echo "no gcc and no passwordless sudo: will use Zig's C compiler from PyPI inside the venv"
+  NEED_ZIG_CC=1
 fi
 
 step "uv ${UV_VERSION} + Python ${PYTHON_VERSION}"
@@ -51,6 +51,13 @@ step "torch ${TORCH_VERSION} (CUDA 12.1 wheels) + training requirements"
 uv pip install "torch==${TORCH_VERSION}" --index-url "${TORCH_INDEX}"
 uv pip install -r cloud/requirements-cloud.txt
 uv pip install -e . --no-deps
+if [ "${NEED_ZIG_CC:-0}" = "1" ]; then
+  # Triton looks for gcc/clang on PATH; a venv-local 'gcc' wrapper is found without setting CC.
+  uv pip install ziglang==0.13.0
+  printf '#!/usr/bin/env bash\nexec python -m ziglang cc "$@"\n' > "${VENV}/bin/gcc"
+  chmod +x "${VENV}/bin/gcc"
+  echo "C compiler: $("${VENV}/bin/gcc" --version | head -1) (zig cc)"
+fi
 python - <<'EOF'
 import torch
 print(f"torch {torch.__version__} | CUDA available: {torch.cuda.is_available()}", end="")
