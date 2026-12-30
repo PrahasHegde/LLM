@@ -55,9 +55,10 @@ code must be clean, tested, measured, cost-aware.
   Rerun: `wsl -d Ubuntu -- bash /mnt/c/dev/llm-from-scratch/cloud/run_ablations_wsl.sh` (plot on Windows).
 - Docs stage DONE (committed): README.md (real Tier 1/GPT-2 numbers, Tier 2/3 + ablations as placeholders),
   docs/developer_guide.md (22 sections, 37 interview Q&A, only measured/computed numbers), .github/workflows/ci.yml
-  (CPU torch, builds fastbpe, pytest; untested until a GitHub remote exists). Ablation table filled.
+  (CPU torch, builds fastbpe, pytest; green on GitHub). Ablation table filled.
 - 2026-12-30: owner chose the CLOUD for Tier 2 (laptop measured 9.4k tok/s = ~74 h; docs/results/laptop_training.md).
-  No git remote: repo shipped as C:\dev\llm-from-scratch.bundle (scp, then `git clone llm-from-scratch.bundle`).
+  Repo shipped to the instance as C:\dev\llm-from-scratch.bundle (`git clone -b main ...bundle`).
+- GitHub: private PrahasHegde/LLM (origin, main). CI green on first push 2026-12-30 (1m31s, fastbpe built in CI).
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: Tier 2.
 - Lessons: on Windows, Python write_text() writes CRLF; .sh files must be LF (tests/test_repo.py checks;
