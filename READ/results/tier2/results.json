@@ -1,0 +1,33 @@
+[
+  {
+    "model": "gpt2-124m (OpenAI)",
+    "source": "openai-community/gpt2",
+    "tokens_seen": null,
+    "params": 124439808,
+    "val_loss": 3.2927039048431124,
+    "val_ppl": 26.91554241889023,
+    "bits_per_byte": 1.0311018061792236,
+    "val_tokens": 10513012,
+    "val_bytes": 48434278,
+    "docs": 10240,
+    "hellaswag_acc": 0.2848038239394543,
+    "hellaswag_acc_norm": 0.29715196176060543,
+    "hellaswag_n": 10042
+  },
+  {
+    "model": "hf:prahasH10/gpt2-124m-fineweb/best.pt",
+    "source": "hf:prahasH10/gpt2-124m-fineweb/best.pt",
+    "step": 4750,
+    "tokens_seen": 2490368000,
+    "params": 110119680,
+    "val_loss": 3.312529375544564,
+    "val_ppl": 27.45448041392755,
+    "bits_per_byte": 1.0369262785758875,
+    "val_tokens": 10509122,
+    "val_bytes": 48434278,
+    "docs": 10240,
+    "hellaswag_acc": 0.2755427205735909,
+    "hellaswag_acc_norm": 0.2780322644891456,
+    "hellaswag_n": 10042
+  }
+]

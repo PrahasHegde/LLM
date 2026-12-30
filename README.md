@@ -1,6 +1,7 @@
 # GPT from scratch: tokenizer, model, training and chat fine-tuning on a $50 budget
 
-**Demo:** _pending (Hugging Face Space goes up after Tier 3)_ · **Models:** _pending (HF model cards after Tier 2/3)_ ·
+**Demo:** _pending (Hugging Face Space)_ · **Models:** private for now: `prahasH10/gpt2-124m-fineweb` (base),
+`prahasH10/gpt2-124m-chat` (SFT) ·
 **Guide:** [READ/developer_guide.md](READ/developer_guide.md)
 
 A GPT-style language model built end to end without HF `transformers`, `tiktoken` or `sentencepiece`:
@@ -18,14 +19,17 @@ nothing here is estimated or copied from elsewhere.
 |---|---|---|---|---|---|---|---|---|---|
 | **Tier 1** (ours) | 13.8M | TinyStories | 328M | 1.550 (ppl 4.71) | 0.525 | 0.272 | RTX 3050 Ti laptop 4 GB | 1.66 h | $0 |
 | OpenAI GPT-2 124M, on TinyStories val | 124.4M | WebText | - | 2.385 (own tokenizer) | 0.853 | 0.297 | - | - | - |
-| **Tier 2** (ours) | 110.1M | FineWeb-Edu | 2.5B | _pending_ | _pending_ | _pending_ | A100 80 GB (Brev) | _pending_ | _pending_ |
-| OpenAI GPT-2 124M, on FineWeb-Edu val | 124.4M | WebText | - | _pending_ | _pending_ | 0.297 | - | - | - |
-| **Tier 3** chat (ours, SFT of Tier 2) | 110.1M | smol-smoltalk | 47M / epoch | _pending_ | - | - | _pending_ | _pending_ | _pending_ |
+| **Tier 2** (ours) | 110.1M | FineWeb-Edu | 2.5B | 3.313 (ppl 27.4) | 1.0369 | 0.278 | 1x A100 80 GB (Brev) | 3.27 h | $5.62 |
+| OpenAI GPT-2 124M, on FineWeb-Edu val | 124.4M | WebText | - | 3.293 (own tokenizer) | **1.0311** | **0.297** | - | - | - |
+| **Tier 3** chat (ours, SFT of Tier 2) | 110.1M | smol-smoltalk | 65.5M (1.4 epochs) | 1.873 (assistant tokens) | - | - | same A100 | 0.094 h | $0.16 |
 
 - *Bits per byte* compares models with different tokenizers: total loss of the same text in bits divided by its
   UTF-8 length. On TinyStories text the 13.8M in-domain model beats the 9x larger general GPT-2 (0.525 vs 0.853).
-- HellaSwag: completion-style scoring of all 10,042 validation examples; GPT-2 124M scores 0.2972 under our code
-  (Karpathy's published 0.2955 uses the same method without the leading `<|endoftext|>`). Random is 0.25.
+- **Tier 2 vs GPT-2 on FineWeb-Edu text:** 1.0369 vs 1.0311 bits/byte, within 0.6%, with 11% fewer parameters.
+  On HellaSwag GPT-2 is still ahead (0.297 vs 0.278); ours rose steadily from 0.243 at 250M tokens and was still
+  climbing at 2.5B ([curve](docs/img/tier2_hellaswag.png)).
+- HellaSwag: completion-style scoring of all 10,042 validation examples; GPT-2 124M scores 0.2972 under our code.
+  Random is 0.25.
   The TinyStories model is barely above random, as expected for a model trained only on children's stories.
 
 ![Tier 1 loss](docs/img/tier1_loss.png)
@@ -37,15 +41,18 @@ nothing here is estimated or copied from elsewhere.
 | Tier 1, laptop, eager (Windows) | 55.7k | ~36%* | 2.25 GB | 1.66 | 0 |
 | Tier 1 model, laptop, `torch.compile` (WSL2) | 112.4k (1.93x) | ~72%* | 1.56 GB | (60-step benchmark) | 0 |
 | Ablation model (10.2M), laptop, compiled (WSL2) | 121-128k | ~57%* | 1.31 GB | 7.7 (12 runs, 3.1B tokens) | 0 |
-| Tier 2, A100 80 GB | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
-| Tier 3, _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
+| Tier 2, A100 80 GB SXM4, compiled | 217k | 54% | 21.3 GB | 3.27 | 5.62 |
+| Tier 3 SFT, same A100, compiled | 208k | 52% | 11.7 GB | 0.094 | 0.16 |
 
 \* MFU on the laptop uses an *estimated* peak of 15 TFLOP/s; the compiled 72% shows that estimate is low, so read
-laptop MFU as relative only. Total spend so far: **$0.00 of the $50 cap** ([READ/COSTS.md](READ/COSTS.md)).
+laptop MFU as relative only. Total spend: **~$6.36 of the $50 cap** ($6.04 of training plus instance boot, setup
+and idle minutes; [READ/COSTS.md](READ/COSTS.md)).
 
-**Tier 2 plan (not a result):** 110.1M params x 2.5B tokens = 1.94e18 training FLOPs, about 4.3 h ($7.24) at 40% MFU
-on an A100 80 GB at $1.68/h. The run script measures the real number in a 5-minute smoke test and waits for a
-typed `YES` before spending more; `--max_budget_usd` stops the run cleanly before the cap.
+**Plan vs actual (Tier 2):** 110.1M params x 2.5B tokens = 1.94e18 training FLOPs. Planned at 40% MFU: 4.3 h,
+$7.24. Actual: 54% MFU, 3.27 h, $5.62. A 5-minute smoke test measured the rate and projected the cost before the
+run was approved, and `--max_budget_usd` would have stopped it cleanly before its $18 cap.
+
+![Tier 2 loss](docs/img/tier2_loss.png)
 
 ## Ablations
 
@@ -77,7 +84,23 @@ What the numbers support (TinyStories, 10M params, 262M tokens, 2 seeds; full ta
 
 ## Chat examples
 
-_Pending Tier 3._ Generated with `scripts/evaluate.py --tasks chat` (30 fixed prompts, base vs SFT side by side).
+30 fixed prompts, temperature 0.7, same seed, base vs SFT side by side:
+[READ/results/tier3/report.md](READ/results/tier3/report.md). Excerpts from the SFT model (cut with "..."):
+
+| prompt | SFT reply |
+|---|---|
+| What is the capital of France? | The capital of France is Paris. It is a city that is a UNESCO World Heritage Site, ... The capital was founded in 1804 ... |
+| Give me three tips for better sleep. | Sure, here are 5 tips for better sleep: 1. Use Sleep-Enhanced Sleep Supplements ... 2. Get enough Sleep: ... Aim for 7-9 hours of sleep per night. ... |
+| What is the largest planet in our solar system? | The largest planet in our solar system is our Sun, which is a tiny, massive star ... |
+| Write a haiku about the ocean. | Here's a revised version of the poem in a more formal tone: ... |
+
+What SFT did and did not do, honestly:
+- **Format: yes.** The base model, given the chat template, produces garbage (`ſſſſ...`): its `<|user|>` and
+  `<|assistant|>` embeddings were never trained. After SFT the replies are in assistant style (often "Sure,
+  here's ..." and numbered lists).
+- **Content: mostly no.** Facts are often wrong (the Sun as a planet, "5 tips" for three), lists repeat, and 6 of
+  30 replies start with "Here's a revised version", a rewriting habit from the SFT data. At 110M parameters and
+  2.5B pretraining tokens this is expected: SFT teaches behaviour, not knowledge.
 
 ## Architecture
 

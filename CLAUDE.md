@@ -64,7 +64,10 @@ code must be clean, tested, measured, cost-aware.
 - Tier 3 DONE same instance: SFT 1000 steps x 65,536 (65.5M tok, 1.4 epochs), 0.094 h, $0.16; val 2.82 -> 1.873.
   Hub: prahasH10/gpt2-124m-chat (private, verified). Found on the laptop first: NaN from fully masked SFT micro-batches
   (11.7% of windows) -> loss now token-weighted per step (commit 4a76f41). Instance DELETED 14:38. Logs: logs/cloud/.
-  NEXT (laptop, $0): evaluate tier2 vs GPT-2 on FineWeb val (bits/byte, HellaSwag), plots, chat eval base vs SFT, README.
+- Evals DONE 2026-12-30 (laptop, $0): FineWeb-Edu val (48.4 MB): ours 1.0369 bpb / HS 0.2780 vs GPT-2 1.0311 / 0.2972
+  (READ/results/tier2/). Chat base vs SFT (READ/results/tier3/): base garbage with chat template (untrained role
+  embeddings); SFT = assistant format, facts mostly wrong, 6/30 'Here's a revised version'. Plots docs/img/tier2_*.png.
+  NEXT: HF model cards + Space (demo), resume bullets / LinkedIn post from real numbers.
 - GitHub: private PrahasHegde/LLM (origin, main). CI green on first push 2026-12-30 (1m31s, fastbpe built in CI).
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: Tier 2.

@@ -142,13 +142,29 @@ distribution; it is a check that the pipeline works, not a claim of a better mod
 | GELU MLP | 1.6856 +- 0.0078 | +0.012 |
 | GPT-2 style (all of the above + biases) | 1.7088 | **+0.035** |
 
-**Tier 2** (FineWeb-Edu, 2.5B tokens): final validation loss 3.292 (best 3.289 at step 4750), perplexity 26.9.
+**Tier 2** (FineWeb-Edu, 2.5B tokens): validation loss during training 3.292 at the end (best 3.289 at step 4750,
+on a 20-batch subset); on the full 10.5M-token validation split 3.313, perplexity 27.4.
 HellaSwag climbed from 0.243 (250M tokens) to **0.2785** (2.5B tokens); OpenAI GPT-2 124M scores 0.2972 with
-the same scoring code, after training on far more data (its exact token count was not published). Full head-to-head
-on the FineWeb-Edu validation text: TIER2_EVAL_PENDING.
+the same scoring code, after training on far more data (its exact token count was not published). Head-to-head on
+the same 48.4 MB of FineWeb-Edu validation text ([results/tier2/report.md](results/tier2/report.md)):
+
+| model | params | bits/byte | HellaSwag acc_norm | HellaSwag acc |
+|---|---|---|---|---|
+| OpenAI GPT-2 124M | 124.4M | **1.0311** | **0.2972** | 0.2848 |
+| ours, Tier 2 | 110.1M | 1.0369 | 0.2780 | 0.2755 |
+
+On text compression the two are within 0.6% (ours has 11% fewer parameters); GPT-2 keeps a lead on HellaSwag.
+(The standalone evaluation gives 0.2780; the in-training measurement on the same examples was 0.2785, a
+difference from batching and bf16 rounding.)
 
 **Tier 3** (SFT): held-out validation loss on assistant tokens 2.82 -> 1.873 after 1000 steps. Side-by-side chat
-answers, base vs SFT: TIER3_EVAL_PENDING.
+answers on 30 fixed prompts, base vs SFT: [results/tier3/report.md](results/tier3/report.md).
+- With the chat template the *base* model produces garbage (`ſſſſ...`): `<|user|>` and `<|assistant|>` never
+  occurred in pretraining, so their embeddings are still random.
+- The *SFT* model answers in assistant style ("Sure, here's ...", numbered lists), and some answers start right
+  ("The capital of France is Paris."), but most contain factual errors ("The largest planet in our solar system is
+  our Sun") or repetition, and 6 of 30 start with "Here's a revised version", a habit from the rewriting tasks in
+  the SFT data. SFT taught the behaviour; the 110M base model lacks the knowledge.
 
 ![Tier 2 loss](../docs/img/tier2_loss.png)
 

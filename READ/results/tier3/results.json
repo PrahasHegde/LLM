@@ -1,0 +1,16 @@
+[
+  {
+    "model": "hf:prahasH10/gpt2-124m-fineweb/best.pt",
+    "source": "hf:prahasH10/gpt2-124m-fineweb/best.pt",
+    "step": 4750,
+    "tokens_seen": 2490368000,
+    "params": 110119680
+  },
+  {
+    "model": "hf:prahasH10/gpt2-124m-chat/best.pt",
+    "source": "hf:prahasH10/gpt2-124m-chat/best.pt",
+    "step": 1000,
+    "tokens_seen": 65536000,
+    "params": 110119680
+  }
+]
