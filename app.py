@@ -26,6 +26,23 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() and os.environ.get("AP
 torch.set_num_threads(max(1, os.cpu_count() or 1))
 
 
+# Prompts in the style of the training data, checked on the real models (fluent output; facts are often wrong).
+BASE_PROMPTS = [
+    "Photosynthesis is the process by which",
+    "The French Revolution began in",
+    "The water cycle describes how",
+    "Regular exercise is good for your health because",
+    "The first computers were",
+    "Volcanoes form when",
+]
+CHAT_PROMPTS = [
+    "What is the capital of France?",
+    "Give me three tips for better sleep.",
+    "What is the water cycle?",
+    "Suggest a name for a pet goldfish.",
+]
+
+
 @lru_cache(maxsize=2)
 def get_model(spec: str) -> LoadedModel:
     return load_model(spec, DEVICE)
@@ -77,7 +94,11 @@ def build() -> gr.Blocks:
         gr.Markdown("# GPT built from scratch\nTokenizer, model, training and fine-tuning written from scratch "
                     "in PyTorch. Small models: expect fluent-looking text, not facts.")
         with gr.Tab("Base model"):
-            prompt = gr.Textbox(label="Prompt", value="Once upon a time", lines=3)
+            # The base model was pretrained on FineWeb-Edu (educational web pages): it continues the start of an
+            # explanatory sentence best. It does not follow instructions; use the Chat tab for questions.
+            prompt = gr.Textbox(label="Prompt", value=BASE_PROMPTS[0], lines=3,
+                                info="Start a sentence, as in an encyclopedia or textbook; the model continues it.")
+            gr.Examples([[p] for p in BASE_PROMPTS], inputs=prompt, label="Example prompts")
             with gr.Row():
                 n = gr.Slider(16, 400, value=150, step=1, label="max new tokens")
                 temp = gr.Slider(0.0, 1.5, value=0.8, step=0.05, label="temperature (0 = greedy)")
@@ -90,7 +111,7 @@ def build() -> gr.Blocks:
                 chat_fn,
                 additional_inputs=[gr.Slider(16, 400, value=200, step=1, label="max new tokens"),
                                    gr.Slider(0.0, 1.5, value=0.7, step=0.05, label="temperature")],
-                examples=[["What is the capital of France?"], ["Write a haiku about the ocean."]],
+                examples=[[q] for q in CHAT_PROMPTS],
             )
     return demo
 
