@@ -1,16 +1,294 @@
 # Developer guide: a GPT from scratch, explained
 
-This guide explains every part of the project: what it does, why it is built that way, and the numbers measured
-on this hardware. It doubles as interview preparation (section 21). Numbers marked *measured* come from
-`docs/results/` or the logs; *computed* ones come from formulas in the code; *estimates* are labelled as such.
+This guide explains every part of the project: what was built, how the pieces fit together, why each design
+choice was made, and the numbers measured on this hardware. It doubles as interview preparation (section 21).
+Numbers marked *measured* come from [results/](results/) or the training logs; *computed* ones come from
+formulas in the code; *estimates* are labelled as such.
 
-**Contents.** 1 LLM end to end · 2 BPE · 3 embeddings and the residual stream · 4 attention, GQA, FlashAttention ·
-5 positions: learned vs RoPE · 6 normalization · 7 MLPs · 8 initialization · 9 loss, perplexity, HellaSwag ·
-10 optimization · 11 memory budgeting · 12 mixed precision, compile, MFU · 13 DDP · 14 scaling laws ·
+**Part A, the project:** A1 what and why · A2 timeline · A3 system architecture · A4 the models · A5 data ·
+A6 results · A7 cost · A8 bugs found and fixed · A9 design decisions · A10 repository map · A11 how to run
+everything · A12 limitations and next steps · A13 concepts at a glance
+
+**Part B, the concepts:** 1 LLM end to end · 2 BPE · 3 embeddings and the residual stream · 4 attention, GQA,
+FlashAttention · 5 positions: learned vs RoPE · 6 normalization · 7 MLPs · 8 initialization · 9 loss, perplexity,
+HellaSwag · 10 optimization · 11 memory budgeting · 12 mixed precision, compile, MFU · 13 DDP · 14 scaling laws ·
 15 SFT · 16 sampling and the KV cache · 17 fair ablations · 18 cloud workflow · 19 debugging · 20 code tour ·
 21 interview Q&A · 22 glossary
 
 ---
+
+# Part A: the project
+
+## A1. What this is, and why
+
+A GPT-style language model built from first principles, with no `transformers` model classes, no HF `Trainer`,
+no `tiktoken` and no `sentencepiece` in the core. Every stage is our own code: a byte-level BPE tokenizer (with a
+Rust encoder), the transformer, the data pipeline, the training loop (mixed precision, gradient accumulation, DDP,
+exact resume, cost limits), evaluation (bits per byte, HellaSwag), inference with a KV cache, supervised
+fine-tuning into a chat model, and a Gradio demo.
+
+**Goal:** a portfolio project that shows the whole pipeline working end to end, *measured* at every step and run
+on a small budget, rather than a state-of-the-art model.
+
+**Constraints:**
+- **Money:** hard cap $50 for all cloud compute (target under $30). Phase budgets: Tier 2 <= $20, Tier 3 <= $5.
+- **Hardware:** a Windows 11 laptop (RTX 3050 Ti Laptop, 4 GB VRAM, Ryzen 7 6800H, 15 GB RAM) for everything
+  except the main pretraining run; one rented A100 80 GB for that.
+- **Rules:** cloud time only for runs already proven on the laptop; never report a number without a log behind it.
+
+**Three tiers of model:**
+
+| tier | what | where |
+|---|---|---|
+| Tier 1 | 13.8M-param model on TinyStories: proves the full pipeline cheaply | laptop GPU, $0 |
+| Tier 2 | 110M-param GPT-2-small-sized model on 2.5B tokens of FineWeb-Edu | 1x A100 80 GB, $5.62 of training |
+| Tier 3 | Tier 2 fine-tuned on 50k chat conversations (smol-smoltalk) | same A100 session, $0.16 of training |
+
+Plus an ablation study: 6 architecture variants x 2 seeds at 10M params, on the laptop overnight.
+
+## A2. Timeline: how it was built, stage by stage
+
+Each stage was built, tested and committed before the next one started, over two days (2026-12-29 and 30).
+
+| stage | what was built | proof it works |
+|---|---|---|
+| 1. Tokenizer | `llm/bpe.py` (reference BPE trainer + encoder), `fastbpe/` (Rust, PyO3, rayon) | Rust ids == Python ids; 23.7x faster |
+| 2. Model | `llm/model.py`: configurable GPT, RoPE/learned, RMS/LayerNorm, SwiGLU/GELU, GQA, KV cache | tests: shapes, causality, cache == no cache; OpenAI GPT-2 weights load and score 0.2972 HellaSwag |
+| 3. Data | `llm/data.py` (uint16 shards, exact-resume loader, SFT masks), prep scripts for 3 datasets | TinyStories 448M tokens; FineWeb-Edu 2.5B; SFT 46.7M |
+| 4. Training | `llm/trainer.py`, `scripts/train.py`: presets, AMP, accumulation, DDP, checkpoints, cost caps | resume is bit-exact; 2-process DDP == 1 process |
+| 5. Evaluation | `llm/evaluate.py`: val loss/ppl, bits/byte, HellaSwag, GPT-2 baseline, sample tables | GPT-2 HellaSwag 0.2972 (n=10,042) |
+| 6. Tier 1 | 5000 steps, 328M TinyStories tokens on the laptop | val 1.550, 0.525 bits/byte (GPT-2: 0.853) |
+| 7. Tools | sampling CLI with KV-cache benchmark, chat CLI, Gradio app, ablation sweep, plots, cloud scripts | KV cache exact in fp32; 4.1x on CPU |
+| Pre-flight | `cloud/preflight.sh`: the whole Tier 2 path on the laptop CPU in 809 s | passed before any money was spent |
+| Ablations | 12 runs x 262M tokens, `torch.compile` in WSL2 | GPT-2 recipe +0.035 val loss vs modern baseline |
+| Tier 2 | 2.5B tokens on an A100 80 GB, 3.27 h | val 3.29, HellaSwag 0.2785 |
+| Tier 3 | SFT, 65.5M tokens, 0.094 h | val 2.82 -> 1.873 on held-out chats |
+
+## A3. System architecture
+
+```mermaid
+flowchart LR
+    raw[raw text<br/>TinyStories · FineWeb-Edu · smol-smoltalk] --> tok[BPE trainer<br/>llm/bpe.py]
+    tok --> vocab[tokenizer.json]
+    raw --> enc[Rust encoder<br/>fastbpe]
+    vocab --> enc
+    enc --> shards[uint16 token shards<br/>+ SFT masks]
+    shards --> hubd[(HF Hub dataset)]
+    hubd --> loader[TokenLoader<br/>llm/data.py]
+    loader --> trainer[Trainer<br/>llm/trainer.py]
+    trainer --> ckpt[best.pt / last.pt]
+    ckpt --> hubm[(HF Hub model)]
+    hubm --> eval[evaluate.py<br/>bits/byte · HellaSwag]
+    hubm --> infer[inference.py<br/>KV cache · streaming]
+    infer --> apps[sample.py · chat.py · app.py]
+```
+
+**The flow, in words:**
+1. **Tokenizer training** (once per dataset, ~200 MB of text): `llm/bpe.py` learns merges and writes
+   `tokenizer.json`.
+2. **Encoding** (billions of tokens): the Rust encoder applies the same merges on 16 threads and writes raw
+   `uint16` shards. SFT data also gets a parallel `_mask.bin` (1 = train on this token).
+3. **Upload:** shards go to a private Hugging Face dataset, so a cloud instance downloads them in seconds instead of
+   re-tokenizing for an hour on paid time.
+4. **Training:** `TokenLoader` memory-maps the shards and serves `(x, y)` batches; its position is part of the
+   checkpoint, so a resumed run sees exactly the same batches. The `Trainer` owns the optimizer, mixed precision,
+   gradient accumulation, DDP, evaluation, checkpoints, cost limits and background Hub uploads.
+5. **Evaluation and use:** any checkpoint (local path or `hf:user/repo/file.pt`) loads into the same `GPT` class
+   for evaluation, sampling, chat and the Gradio app. OpenAI's GPT-2 loads into it too, via a weight converter.
+
+## A4. The models
+
+| | Tier 1 | ablation baseline | Tier 2 | Tier 3 |
+|---|---|---|---|---|
+| layers x heads x width | 6 x 6 x 384 | 6 x 4 x 320 | 12 x 12 x 768 | (Tier 2) |
+| context (tokens) | 512 | 256 | 1024 | 1024 |
+| vocabulary | 8,192 | 8,192 | 32,768 | 32,768 |
+| parameters | 13.77M | 10.24M | 110.12M (84.95M non-embedding) | 110.12M |
+| architecture | RoPE, RMSNorm, SwiGLU, tied embeddings, no biases | same | same | same |
+| data | TinyStories | TinyStories | FineWeb-Edu | smol-smoltalk |
+| training tokens | 328M | 262M per run | 2.5B | 65.5M |
+| tokens / param | 24 | 26 | 23 | - |
+| batch (tokens/step) | 65,536 | 32,768 | 524,288 | 65,536 |
+| peak LR, schedule | 1e-3, warmup + cosine | 1e-3 | 6e-4, 300 warmup + cosine to 10% | 5e-5, 50 warmup + cosine to 0 |
+| hardware | laptop, eager | laptop, compiled (WSL2) | A100 80 GB, compiled | A100 80 GB, compiled |
+
+All configurations are presets in `llm/trainer.py` (`PRESETS`), so each run is one command.
+
+## A5. Data
+
+| dataset | what | size | tokenizer | prep time |
+|---|---|---|---|---|
+| TinyStories | short synthetic children's stories | 448.2M train + 4.5M val tokens | 8,192 BPE | 82 s to encode |
+| FineWeb-Edu | educational web pages (sample-10BT subset) | 2.500B train (25 shards of ~100M) + 10.5M val | 32,768 BPE, trained in 40 s on 203 MB | 880 s to encode, 4.64 bytes/token |
+| smol-smoltalk | chat conversations | 49,972 train convs (46.7M tokens, 33.4M trained) + 1,000 val | the FineWeb tokenizer | minutes |
+
+Every shard starts with `<|endoftext|>`, and documents are separated by it. `scripts/check_shards.py` checks ids,
+separators, totals and shard boundaries before any paid run.
+
+## A6. Results
+
+**Tier 1** (TinyStories, full validation split): loss 1.550, perplexity 4.71, **0.525 bits/byte**. OpenAI GPT-2
+124M on the same text: 0.853 bits/byte. Our 13.8M model wins here because it was trained on this exact
+distribution; it is a check that the pipeline works, not a claim of a better model. HellaSwag 0.272.
+
+**Ablations** (10M params, 262M tokens, 2 seeds, validation loss):
+
+| variant | val loss | vs baseline |
+|---|---|---|
+| baseline (RoPE, RMSNorm, SwiGLU) | 1.6734 +- 0.0022 | - |
+| learned positions | 1.6736 | +0.0002 (noise) |
+| LayerNorm | 1.6736 | +0.0002 (noise) |
+| GQA, 2 KV heads | 1.6753 | +0.0019 (noise) |
+| GELU MLP | 1.6856 +- 0.0078 | +0.012 |
+| GPT-2 style (all of the above + biases) | 1.7088 | **+0.035** |
+
+**Tier 2** (FineWeb-Edu, 2.5B tokens): final validation loss 3.292 (best 3.289 at step 4750), perplexity 26.9.
+HellaSwag climbed from 0.243 (250M tokens) to **0.2785** (2.5B tokens); OpenAI GPT-2 124M scores 0.2972 with
+the same scoring code, after training on far more data (its exact token count was not published). Full head-to-head
+on the FineWeb-Edu validation text: TIER2_EVAL_PENDING.
+
+**Tier 3** (SFT): held-out validation loss on assistant tokens 2.82 -> 1.873 after 1000 steps. Side-by-side chat
+answers, base vs SFT: TIER3_EVAL_PENDING.
+
+![Tier 2 loss](../docs/img/tier2_loss.png)
+
+![Tier 2 HellaSwag](../docs/img/tier2_hellaswag.png)
+
+## A7. Cost
+
+| item | where | time | $ |
+|---|---|---|---|
+| tokenizers, data prep, tests, pre-flight | laptop | hours | 0 |
+| Tier 1 | laptop GPU | 1.66 h | 0 |
+| ablations (12 runs) | laptop GPU, WSL2 | 7.7 h | 0 |
+| Tier 2 smoke test (5 min) + run | A100 80 GB @ $1.72/h | 3.27 h of training | 0.16 + 5.62 |
+| Tier 3 smoke test (3 min) + run | same instance | 0.094 h of training | 0.10 + 0.16 |
+| boot, setup, idle minutes | same instance | ~0.2 h | ~0.30 |
+| **total** | | ~3.70 h of instance time | **~$6.36 of the $50 cap** |
+
+The instance total is deploy-to-delete time x price; the Brev console has the exact figure ([COSTS.md](COSTS.md)).
+Why it came in under plan: the plan assumed 40% MFU (4.3 h); the run reached 54% (3.27 h), and Tier 3 ran on the
+same instance (6 minutes) instead of 2.3 h on the laptop.
+
+## A8. Bugs found, and where they were caught
+
+Every one of these was caught on the laptop or in a free test, not on paid time:
+
+| bug | symptom | cause | fix |
+|---|---|---|---|
+| SFT loss NaN | `loss is nan at step 8` in a laptop SFT test | 11.7% of 1024-token SFT windows have no trained token; mean over 0 tokens = NaN | loss averaged over all trained tokens of the step (`train_step`), regression tests |
+| DDP on Gloo | crash in 2-process CPU DDP | Gloo has no `ReduceOp.AVG` | SUM then divide by world size |
+| bash scripts break | `set: pipefail: invalid option` | Python `write_text` on Windows writes CRLF | LF everywhere; `tests/test_repo.py` fails on CRLF |
+| `torch.compile` fails | Triton import error, then no C compiler | `uv` venvs lack setuptools; no gcc without sudo | pin setuptools; Zig's `cc` from PyPI as fallback |
+| ZeroDivisionError in tests | intermittent | Windows `time.time()` ticks every ~16 ms, step measured 0 s | `time.perf_counter()` |
+| HellaSwag download | 404 | upstream GitHub file moved | HF parquet copy |
+| GPU OOM in HellaSwag | 4 GB card | batching by row count | token-budget batching, row-wise loss |
+| misleading tokenizer benchmark | Python looked 5x faster than it is | piece cache hits on repetitive text | report uncached and cached rows |
+| KV-cache outputs differ | greedy text diverges at ~480 tokens | bf16 rounding differs between cached and full attention | benchmark in fp32 (identical); documented |
+
+## A9. Design decisions and trade-offs
+
+- **Own tokenizer instead of GPT-2's:** a tokenizer trained on the target data compresses it better (FineWeb-Edu:
+  4.64 bytes/token at 32k) and is part of what the project demonstrates. Cost: no direct per-token comparison with
+  GPT-2, hence bits per byte.
+- **Python reference + Rust encoder:** the readable Python version is the source of truth; Rust is only for speed,
+  and tests force the two to agree.
+- **Modern block (RoPE, RMSNorm, SwiGLU, no biases):** the ablations measured the GPT-2 recipe as clearly worse
+  (+0.035) at this scale.
+- **One A100 instead of 8 GPUs:** the 110M model fits easily (21.3 GB of 80), one GPU has no communication
+  overhead, and the whole run took 3.3 h. DDP is implemented and tested, but was not needed.
+- **Pre-tokenized shards on the Hub:** tokenizing takes ~15 minutes on 16 laptop threads; doing it on paid time
+  would have cost more than Tier 3.
+- **Exact resume and 30-minute checkpoints:** a crash costs at most 30 minutes, and cheaper interruptible instances
+  become viable.
+- **Dollar cap inside the trainer:** `--max_budget_usd` stops cleanly and saves before the cap, rather than relying
+  on someone watching.
+- **Tier 3 on the same instance:** 6 minutes ($0.16) on the A100 vs 2.3 h on the laptop, at the 4 GB memory limit.
+
+## A10. Repository map
+
+```
+llm/                 importable library
+  bpe.py             byte-level BPE: training (incremental counts + lazy heap), encode/decode, special tokens
+  fast.py            bridge to the Rust encoder (builds it from the same merges)
+  model.py           GPT: config switches, attention (GQA, SDPA), RoPE, norms, MLPs, KV cache, GPT-2 loader
+  data.py            TokenLoader: memory-mapped uint16 shards, exact-resume state, DDP slicing, SFT masks
+  sft_data.py        chat template + assistant-only mask
+  trainer.py         TrainConfig, presets, LR schedule, Trainer (AMP, accumulation, DDP, checkpoints, limits)
+  evaluate.py        val loss / bits per byte, HellaSwag, model loading (ours, hf:, GPT-2), report tables
+  eval_prompts.py    fixed prompt sets for samples and chat
+  inference.py       streaming generation (UTF-8 safe), chat formatting, history trimming
+fastbpe/             Rust + PyO3 encoder (rayon threads, per-thread piece cache)
+scripts/             CLIs: prepare_*, train, evaluate, sample, chat, ablate, plot_logs, bench_tokenizer, check_shards
+cloud/               setup.sh, preflight.sh, run_tier2.sh, run_tier3.sh, run_ablations_wsl.sh, requirements
+tests/               pytest, one file per module (121 tests)
+app.py               Gradio demo (base model + chat tabs)
+READ/                this guide, results reports, runbook, spec, cost ledger
+docs/img/            plots
+```
+
+## A11. How to run everything
+
+```bash
+pip install -e . && maturin develop --release -m fastbpe/Cargo.toml   # install + Rust encoder
+python -m pytest                                                        # 121 tests, ~20 s
+python scripts/prepare_data.py ...                                      # TinyStories -> shards
+python scripts/train.py --preset laptop_small                           # Tier 1 on a laptop GPU
+python scripts/evaluate.py --model checkpoints/laptop_small/best.pt --data_dir data/tinystories \
+    --tasks val,hellaswag,samples --prompts tinystories --out_dir READ/results/tier1
+python scripts/ablate.py -- --compile true                              # ablation sweep (Linux/WSL2)
+bash cloud/preflight.sh                                                 # Tier 2 path on the CPU, before paying
+bash cloud/setup.sh && bash cloud/run_tier2.sh                          # on the cloud GPU (see RUNBOOK.md)
+python scripts/chat.py --model hf:<user>/gpt2-124m-chat/best.pt         # chat in the terminal
+python app.py                                                           # Gradio demo
+```
+
+The cloud procedure, step by step with every safety check, is in [RUNBOOK.md](RUNBOOK.md).
+
+## A12. Limitations and next steps
+
+- **Scale:** 110M parameters and 2.5B tokens is GPT-2-small size; knowledge and reasoning are limited, and the chat
+  model follows the format far better than it gets facts right.
+- **Seeds:** the ablations use 2 seeds; small differences (like GELU's +0.012) have wide uncertainty.
+- **SFT packing:** conversations are packed into windows without per-conversation attention masks.
+- **No preference tuning:** no RLHF/DPO step after SFT.
+- **Next:** longer training (HellaSwag was still rising by ~0.002 per 250M tokens at the end), DPO on preference
+  pairs, CUDA graphs for small-model decoding, a public demo Space.
+
+## A13. Concepts at a glance
+
+Where each idea in Part B lives in the code:
+
+| concept | one line | code |
+|---|---|---|
+| byte-level BPE | merge frequent byte pairs into tokens; any text is representable | `llm/bpe.py: train_merges, Tokenizer.encode` |
+| pre-tokenization | regex split into words/numbers/punctuation before merging | `llm/bpe.py: GPT4_PATTERN` |
+| embeddings + tying | token id -> vector; output head reuses the same matrix | `llm/model.py: GPT.__init__` |
+| causal self-attention | each position attends to earlier ones, `softmax(qk^T/sqrt(d))v` | `llm/model.py: CausalSelfAttention` |
+| GQA | fewer K/V heads shared by several query heads | `CausalSelfAttention.forward` (`repeat_interleave`) |
+| RoPE | rotate q/k by position so scores depend on relative offset | `llm/model.py: apply_rope` |
+| RMSNorm, pre-norm | normalize by RMS; norm before each sublayer | `llm/model.py: RMSNorm, Block` |
+| SwiGLU | gated MLP, hidden 8d/3 to match a 4d GELU MLP | `llm/model.py: MLP, GPTConfig` |
+| scaled init | residual projections std 0.02/sqrt(2L) | `GPT._init_weights` |
+| cross-entropy, masking | `-log p(next token)`, -100 targets ignored | `GPT.forward` |
+| AdamW + decay groups | decay only matrices, not norms/biases | `GPT.configure_optimizer` |
+| warmup + cosine | LR as a pure function of the step | `llm/trainer.py: lr_at` |
+| gradient accumulation | many micro-batches, one optimizer step, token-weighted loss | `Trainer.train_step` |
+| mixed precision | bf16 autocast, fp16 + GradScaler fallback | `Trainer.autocast` |
+| torch.compile | fused kernels, 1.93x on the laptop | `Trainer.__init__` |
+| DDP | one model per GPU, gradients all-reduced | `Trainer.__init__, train_step` |
+| exact resume | model, optimizer, data position, RNG, paid seconds in one checkpoint | `Trainer.checkpoint_state` |
+| MFU | achieved FLOP/s / peak, FLOPs from `6N + 12LHdT` | `GPT.flops_per_token` |
+| bits per byte | tokenizer-independent loss | `llm/evaluate.py: lm_metrics` |
+| HellaSwag | pick the ending with the lowest loss | `llm/evaluate.py: score_endings` |
+| chat template + SFT mask | train only on assistant replies | `llm/sft_data.py: render_chat` |
+| KV cache | store past keys/values, feed one token per step | `llm/model.py: KVCache` |
+| sampling | temperature, top-k, top-p | `llm/model.py: sample_next` |
+| streaming decode | emit text only when the UTF-8 bytes are complete | `llm/inference.py: stream_text` |
+
+---
+
+# Part B: the concepts
 
 ## 1. An LLM end to end
 
@@ -70,7 +348,7 @@ FineWeb-Edu compresses to 4.64 bytes/token (measured), and the embedding is 25.2
 `uint16` storage also needs vocab <= 65,536.
 
 **Why a Rust encoder.** Training happens once on ~200 MB; encoding must handle 2.5B tokens. Measured on 16 threads
-(`docs/results/tokenizer_benchmark.md`): uncached Python BPE merges 241k tokens/s; the Rust encoder writing raw
+(`READ/results/tokenizer_benchmark.md`): uncached Python BPE merges 241k tokens/s; the Rust encoder writing raw
 `uint16` bytes reaches 5.7M tokens/s (23.7x). FineWeb-Edu's 2.5B tokens took 880 s on the laptop. The Rust code
 loads the same merge table and is tested to produce identical ids; `bpe.py` stays the readable source of truth.
 
@@ -142,7 +420,7 @@ The MLP expands each position to a hidden size, applies a nonlinearity, and proj
   efficient matmuls. Our code fuses the gate and up projections into one matmul and splits the output.
 
 So `gelu_mlp` vs baseline in the ablation is a parameter-matched comparison (10.24M vs ~10.2M params; the
-rounding to 64 causes the small difference, reported per variant in `docs/results/ablation.md`).
+rounding to 64 causes the small difference, reported per variant in `READ/results/ablation.md`).
 
 ## 8. Initialization
 
@@ -180,8 +458,10 @@ rounding to 64 causes the small difference, reported per variant in `docs/result
 - **Gradient clipping** at norm 1.0 caps the damage of an occasional bad batch.
 - **Batch size in tokens:** what matters is tokens per optimizer step. Tier 2 uses 524,288 (~0.5M, as GPT-2 small).
   The trainer reaches it with `grad_accum = total_batch_tokens / (micro_batch x block_size x world_size)` micro-
-  batches, dividing each micro-loss by `grad_accum` so the accumulated gradient equals that of one big batch (a test
-  checks 2 x 4 sequences == 1 x 8 sequences).
+  batches. Each micro-batch's *summed* loss is divided by the number of trained tokens in the whole step (all
+  micro-batches, all GPUs), so the accumulated gradient equals that of one big batch (a test checks 2 x 4 sequences
+  == 1 x 8 sequences). Dividing each micro-batch's *mean* by `grad_accum` gives the same thing when every token is
+  trained, but not with SFT masks (section 15).
 
 ## 11. Memory budgeting
 
@@ -206,8 +486,10 @@ Worked through (estimates, checked against measurements):
   allocated **2.25 GB**. B = 32 measured 4.23 GB: more than the 4 GB card, so Windows spills to shared memory and
   throughput fell from 49.9k to 37.6k tokens/s. Hence B = 16 with 8 accumulation steps.
 - **A100 80 GB, gpt2_124m, B = 32, T = 1024:** activations `34 x 32 x 1024 x 768 x 12` ~ 10.3 GB; logits
-  `32 x 1024 x 32768 x 10 B` ~ 10.7 GB; state 1.76 GB. Estimate ~23 GB, so B = 64 (~45 GB) probably fits too;
-  the smoke test measures the real peak before committing.
+  `32 x 1024 x 32768 x 10 B` ~ 10.7 GB; state 1.76 GB. Estimate ~23 GB; **measured 21.3 GB** with
+  `torch.compile`, so the estimate was close and the 80 GB card had plenty of room. Tier 3 (B = 16) measured 11.7 GB.
+- **Laptop, gpt2_124m, B = 4:** measured 4.48 GB, already past the 4 GB card. That is why Tier 2 was not run
+  locally (9.4k tokens/s, ~74 h).
 - **torch.compile** fuses elementwise ops and avoids storing some intermediates: measured 2.30 -> 1.56 GB on the
   laptop model.
 
@@ -224,7 +506,8 @@ Worked through (estimates, checked against measurements):
   (`GPT.flops_per_token`): `6 N + 12 L H d_head T`, where `N` excludes the learned position table: 6 = 2 (forward
   multiply-add) + 4 (backward: gradients w.r.t. inputs and weights); the second term is attention scores and the
   weighted sum. Computed: 0.774 GFLOP/token for Tier 2 at T = 1024. On an A100 (312 TFLOP/s bf16 dense), 40% MFU
-  means `0.4 x 312e12 / 0.774e9` = 161k tokens/s. Laptop MFU in this repo uses an *estimated* 15 TFLOP/s peak that
+  means `0.4 x 312e12 / 0.774e9` = 161k tokens/s. **Measured on the real run: 217k tokens/s = 54% MFU**
+  (`0.774e9 x 217e3 / 312e12`), steady for all 3.27 hours. Laptop MFU in this repo uses an *estimated* 15 TFLOP/s peak that
   is evidently too low (compiled runs read ~72%), so laptop MFU is only meaningful relative to itself.
 
 ## 13. Distributed data parallel (DDP)
@@ -249,8 +532,9 @@ all-reduce after backward, so all copies stay identical.
   parameter. 110M params -> ~2.2B tokens; 2.5B is just past that, so the budget is spent near the compute-optimal
   point for this model size.
 - **Why this size:** it is GPT-2 small's shape, so the comparison with OpenAI's GPT-2 (trained on far more tokens)
-  is meaningful, and it fits the budget: ~4.3 h ($7.24) at 40% MFU on one A100 (computed plan; the smoke test
-  measures the real rate). Training longer (5B) is only proposed if HellaSwag is still clearly rising.
+  is meaningful, and it fits the budget. Plan: ~4.3 h ($7.24) at 40% MFU on one A100. Measured: 3.27 h ($5.62)
+  at 54% MFU. Training longer (5B) was only to be proposed if HellaSwag was still clearly rising; it ended at
+  +0.002 per 250M tokens, which does not justify doubling the cost.
 - **Small models in this repo:** Tier 1 13.8M on 328M tokens (24 tokens/param), ablations 10.2M on 262M tokens
   (26 tokens/param): all at or past the compute-optimal ratio.
 
@@ -265,7 +549,15 @@ all-reduce after backward, so all copies stay identical.
 - **Packing:** conversations are concatenated into one stream (each starts with `<|endoftext|>`) and cut into
   windows. Simple and efficient; the limitation is no per-conversation attention mask, so a window can attend
   across a conversation boundary, and long conversations are split.
-- **Hyperparameters:** lower LR (5e-5), no weight decay, cosine to 0 over 1000 steps.
+- **Masked windows and the loss:** in this data, 11.7% of 1024-token windows contain *no* assistant token (long
+  prompts, system text). A per-micro-batch mean loss is then 0/0 = NaN; this crashed a laptop SFT test at step 8.
+  Even without NaN, a mean of per-batch means gives a batch with 5 trained tokens the same weight as one with
+  10,000. The fix: sum the loss over trained tokens and divide by the trained-token count of the whole step
+  (`Trainer.train_step`), and the same in `Trainer.evaluate`.
+- **Hyperparameters:** lower LR (5e-5), no weight decay, 50 warmup steps, cosine to 0 over 1000 steps of 65,536
+  tokens (65.5M tokens, ~1.4 passes over the data).
+- **Measured (Tier 3):** 208k tokens/s on the A100, 11.7 GB, 0.094 h, $0.16; held-out loss on assistant tokens
+  2.82 -> 1.873.
 - **Limits:** SFT teaches format and style, not knowledge. A 110M model will follow the chat format and produce
   fluent replies, but facts and reasoning stay weak.
 
@@ -279,7 +571,7 @@ all-reduce after backward, so all copies stay identical.
   pre-allocated per layer) and feed only the new token each step. Cost per new token: without a cache, re-run the
   whole sequence (O(T) matmul work and O(T^2) attention per step); with it, O(1) matmul work and O(T) attention.
   Memory: `2 x L x n_kv_head x d_head x T` values per sequence (GQA shrinks it).
-- **Measured** (`docs/results/kv_cache.md`, fp32, outputs identical): Tier 1 model on CPU 1.6x at 64 tokens, 4.1x at
+- **Measured** (`READ/results/kv_cache.md`, fp32, outputs identical): Tier 1 model on CPU 1.6x at 64 tokens, 4.1x at
   480; GPT-2 124M on the laptop GPU 1.7x at 512 tokens, 3.1x at 1000. The small model on the GPU shows ~1x: a decode
   step is ~500 small PyTorch ops at ~13 us of CPU dispatch each (~6.7 ms per token, profiled), which hides the
   compute saved. CUDA graphs or `torch.compile(mode="reduce-overhead")` would remove that overhead.
@@ -294,12 +586,12 @@ all-reduce after backward, so all copies stay identical.
 - **Parameter matching:** SwiGLU uses `8d/3` hidden so it matches GELU's `4d`; GQA has fewer parameters by design
   (smaller K/V projections), and the table reports parameters per variant.
 - **Budget:** 262M tokens per run (26 tokens/param), long enough that early-training differences have settled.
-- **Report:** final validation loss mean +- std, delta vs baseline, throughput, in `docs/results/ablation.md`.
+- **Report:** final validation loss mean +- std, delta vs baseline, throughput, in `READ/results/ablation.md`.
 
 ## 18. Cloud workflow and cost control
 
 The rule: **cloud time only for runs already proven on the laptop.** Data, tests, evaluation, plots and docs are
-$0 on the laptop. The sequence (`cloud/RUNBOOK.md`):
+$0 on the laptop. The sequence ([RUNBOOK.md](RUNBOOK.md)):
 
 1. **Pre-flight on the laptop** (`cloud/preflight.sh`, 809 s measured): unit tests, shard integrity, a 20-step run
    of the Tier 2 shape on the real data, the same run interrupted and resumed (must be bit-exact), the smoke-test
@@ -313,14 +605,23 @@ $0 on the laptop. The sequence (`cloud/RUNBOOK.md`):
 5. **Run with a cap:** `--max_budget_usd` checks before every step (with two steps of headroom) and saves before
    exiting. Checkpoints every 30 minutes and on SIGTERM, pushed to the Hub in a background thread, so a crash or
    preemption loses at most 30 minutes; resume is exact, which also makes cheaper interruptible instances viable.
-6. **Stop billing:** the scripts print `brev stop` / `brev delete` on every exit; the owner runs them and records the
-   console hours in `COSTS.md`.
+6. **Stop billing:** the scripts print `brev stop` / `brev delete` on every exit; the instance is stopped from the
+   laptop with the Brev CLI, never from inside, and the console hours are recorded in `COSTS.md`.
+
+**How the real session went (2026-12-30):** the planned $1.68/h offer was gone, so the cheapest A100 80 GB
+($1.72/h, Massed Compute) was chosen with `brev search`. Setup took 58 s. The smoke test reported 217,784 tokens/s,
+54% MFU, 21.3 GB and a projected 3.25 h / $5.58; the owner approved. Tier 2 ran 3.27 h with checkpoints on the Hub
+every 30 minutes. Tier 3 then ran on the same instance (6 minutes instead of 2.3 h on the laptop). Hashes of the
+Hub copies were checked against the instance, logs copied to the laptop, and the instance deleted: ~3.7 h of
+instance time, ~$6.36 in total.
 
 ## 19. Debugging
 
 - **NaN / inf loss:** the trainer raises immediately on a non-finite loss (no paid hours wasted). Causes: LR too high,
   fp16 overflow (use bf16 or the GradScaler), bad data (`scripts/check_shards.py` checks ids < vocab).
 - **Loss spikes:** gradient clipping at 1.0; inspect `grad_norm` in `log.csv`; lower LR or longer warmup.
+- **NaN only with masked data:** check for batches with zero trained tokens (SFT). Count them in the data first:
+  here 11.7% of windows.
 - **Loss stuck at ln V:** labels not shifted, mask wrong, or LR zero. The step-0 loss ~ ln V check catches init bugs.
 - **OOM:** lower `--micro_batch_size`; gradient accumulation keeps the tokens per step. On Windows a GPU over its
   memory spills into shared memory instead of crashing: watch for a sudden throughput drop (measured 49.9k -> 37.6k).
@@ -390,8 +691,9 @@ $0 on the laptop. The sequence (`cloud/RUNBOOK.md`):
 20. **Why no weight decay on norms and biases?** They are scales and offsets; decaying them towards 0 does not
     regularize capacity, it just distorts the function.
 21. **Why warmup?** Adam's moment estimates are noisy at the start; large early steps can destabilize training.
-22. **How does gradient accumulation stay equivalent to a big batch?** Divide each micro-batch loss by the number
-    of micro-batches before backward; a test checks 2 x 4 == 1 x 8.
+22. **How does gradient accumulation stay equivalent to a big batch?** Sum the loss over trained tokens in each
+    micro-batch and divide by the trained-token count of the whole step; a test checks 2 x 4 == 1 x 8. (Dividing
+    each mean by the number of micro-batches only works when every token is trained.)
 23. **Where does training memory go?** 16 bytes/param of state (weights, grads, Adam), activations ~34 B T d per
     layer, and B x T x V logits, which dominate with large vocabularies.
 24. **What is MFU and how do you compute it?** Achieved FLOP/s / peak; FLOPs/token = 6N + 12 L H d_head T.
@@ -402,7 +704,7 @@ $0 on the laptop. The sequence (`cloud/RUNBOOK.md`):
     updates. Data must be disjoint per rank.
 28. **What is Chinchilla's result?** Compute-optimal training uses ~20 tokens per parameter; 110M -> ~2.2B tokens.
 29. **Estimate the cost of training Tier 2.** 6ND + attention = 1.94e18 FLOPs; at 40% of 312 TFLOP/s that is 4.3 h,
-    ~$7.24 at $1.68/h.
+    ~$7.24 at $1.68/h. Actual: 54% MFU, 3.27 h, $5.62 at $1.72/h.
 30. **How do you make training resumable exactly?** Save model, optimizer, scaler, data position, all RNG states and
     the step; the LR is a pure function of the step. Test that interrupted + resumed == uninterrupted bit for bit.
 31. **What happens on preemption?** SIGTERM sets a flag; the trainer finishes the current step, saves, pushes and
@@ -416,7 +718,17 @@ $0 on the laptop. The sequence (`cloud/RUNBOOK.md`):
 36. **How do you run a fair ablation?** One change, same data order and budget, several seeds, and only report
     differences larger than the seed-to-seed spread.
 37. **How do you keep cloud costs down?** Prove everything on the laptop, tokenize locally, smoke-test with a cost
-    projection, cap dollars in the trainer, checkpoint often, stop the instance from outside.
+    projection, cap dollars in the trainer, checkpoint often, stop the instance from outside. Here: $6.36 for
+    both tiers against a $50 cap.
+38. **Why did SFT produce NaN, and how did you find it?** 11.7% of 1024-token SFT windows have no assistant token,
+    so a micro-batch's mean loss was 0/0. Found by a 20-step laptop SFT run on a real checkpoint before using
+    the GPU; fixed by token-weighting the loss over the whole step, with regression tests that fail on the old code.
+39. **Your Tier 2 model scores 0.279 on HellaSwag and GPT-2 0.297. Why the gap?** Same size and scoring, but GPT-2
+    was trained on much more data than our 2.5B tokens, and the gap shrank steadily during training (0.243 at 250M
+    tokens) and was still rising at the end, which points at the token budget. This run cannot separate that
+    from data or architecture effects.
+40. **Why was MFU higher than planned?** The plan assumed 40%; one GPU (no communication), `torch.compile`,
+    FlashAttention via SDPA, bf16 and a large micro-batch (32 x 1024) gave 54%.
 
 ## 22. Glossary
 

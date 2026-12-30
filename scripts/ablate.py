@@ -3,7 +3,7 @@
 Each run is ``scripts/train.py --preset ablation`` plus the variant's overrides, in its
 own process (clean GPU memory). Finished runs are skipped and interrupted runs are
 resumed, so the whole sweep can be restarted at any time. Results:
-``<out_dir>/summary.json`` and ``docs/results/ablation.md`` (mean +- std over seeds).
+``<out_dir>/summary.json`` and ``READ/results/ablation.md`` (mean +- std over seeds).
 
 Examples:
     python scripts/ablate.py                                  # all variants, seeds 1 2
@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2])
     ap.add_argument("--out_dir", type=Path, default=Path("checkpoints/ablation"))
     ap.add_argument("--max_steps", type=int, help="override the preset's step budget (all runs)")
-    ap.add_argument("--md", type=Path, default=Path("docs/results/ablation.md"))
+    ap.add_argument("--md", type=Path, default=Path("READ/results/ablation.md"))
     ap.add_argument("--summarize_only", action="store_true")
     ap.add_argument("extra", nargs=argparse.REMAINDER, help="after --: more train.py flags for every run")
     args = ap.parse_args(argv)

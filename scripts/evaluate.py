@@ -10,11 +10,11 @@ Writes ``<out_dir>/results.json`` and ``<out_dir>/report.md``.
 
 Examples:
     python scripts/evaluate.py --model checkpoints/laptop_small/best.pt --data_dir data/tinystories \
-        --tasks val,samples --prompts tinystories --out_dir docs/results/tier1
+        --tasks val,samples --prompts tinystories --out_dir READ/results/tier1
     python scripts/evaluate.py --model gpt2 --model hf:<user>/gpt2-124m-fineweb/best.pt \
-        --data_dir data/fineweb --tasks val,hellaswag,samples --prompts web --out_dir docs/results/tier2
+        --data_dir data/fineweb --tasks val,hellaswag,samples --prompts web --out_dir READ/results/tier2
     python scripts/evaluate.py --model hf:<user>/gpt2-124m-fineweb/best.pt --model checkpoints/sft/best.pt \
-        --tasks chat --out_dir docs/results/tier3
+        --tasks chat --out_dir READ/results/tier3
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--max_new_tokens", type=int, default=80)
     ap.add_argument("--batch_size", type=int, default=8)
     ap.add_argument("--device", default="auto")
-    ap.add_argument("--out_dir", type=Path, default=Path("docs/results/eval"))
+    ap.add_argument("--out_dir", type=Path, default=Path("READ/results/eval"))
     args = ap.parse_args(argv)
 
     device = torch.device("cuda" if args.device == "auto" and torch.cuda.is_available()

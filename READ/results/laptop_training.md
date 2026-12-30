@@ -29,7 +29,7 @@ about 74 h of nonstop training (~3.1 days), vs a planned ~4.3 h on an A100.
 5000 steps x 65,536 tokens = 327.7M TinyStories tokens. Median 55.7k tokens/s, MFU ~36% (estimated peak),
 peak memory 2.25 GB, 1.66 h wall-clock, $0. Validation loss at the end of training (20 batches): 1.486.
 Full validation split (4.5M tokens, `scripts/evaluate.py`): loss 1.550, perplexity 4.71, 0.525 bits/byte,
-vs OpenAI GPT-2 124M on the same text: 0.853 bits/byte. Report: docs/results/tier1/report.md.
+vs OpenAI GPT-2 124M on the same text: 0.853 bits/byte. Report: READ/results/tier1/report.md.
 Loss curve: docs/img/tier1_loss.png.
 
 ## torch.compile in WSL2 (same GPU)

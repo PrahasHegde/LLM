@@ -99,7 +99,7 @@ python scripts/train.py --preset laptop_small --compile true --max_steps 30 --ev
 
 ```bash
 python scripts/evaluate.py --model gpt2 --model hf:<hf-user>/gpt2-124m-fineweb/best.pt \
-    --data_dir data/fineweb --tasks val,hellaswag,samples --prompts web --out_dir docs/results/tier2
+    --data_dir data/fineweb --tasks val,hellaswag,samples --prompts web --out_dir READ/results/tier2
 python scripts/plot_logs.py loss <dir with log.csv> --out docs/img/tier2_loss.png
 python scripts/plot_logs.py hellaswag <dir with log.csv> --out docs/img/tier2_hellaswag.png
 ```

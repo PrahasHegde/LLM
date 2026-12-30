@@ -1,7 +1,7 @@
 # GPT from scratch: tokenizer, model, training and chat fine-tuning on a $50 budget
 
 **Demo:** _pending (Hugging Face Space goes up after Tier 3)_ · **Models:** _pending (HF model cards after Tier 2/3)_ ·
-**Guide:** [docs/developer_guide.md](docs/developer_guide.md)
+**Guide:** [READ/developer_guide.md](READ/developer_guide.md)
 
 A GPT-style language model built end to end without HF `transformers`, `tiktoken` or `sentencepiece`:
 a byte-level BPE tokenizer (Python reference + Rust/PyO3 encoder that matches it token for token), a
@@ -11,7 +11,7 @@ not need a big GPU runs on a 4 GB laptop; the one cloud run is planned, smoke-te
 
 ## Results
 
-All numbers below come from logs in [docs/results/](docs/results/). Rows marked _pending_ have not been run yet;
+All numbers below come from logs in [READ/results/](READ/results/). Rows marked _pending_ have not been run yet;
 nothing here is estimated or copied from elsewhere.
 
 | model | params | data | tokens | val loss | bits/byte | HellaSwag acc_norm | hardware | time | cost |
@@ -41,7 +41,7 @@ nothing here is estimated or copied from elsewhere.
 | Tier 3, _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
 
 \* MFU on the laptop uses an *estimated* peak of 15 TFLOP/s; the compiled 72% shows that estimate is low, so read
-laptop MFU as relative only. Total spend so far: **$0.00 of the $50 cap** ([COSTS.md](COSTS.md)).
+laptop MFU as relative only. Total spend so far: **$0.00 of the $50 cap** ([READ/COSTS.md](READ/COSTS.md)).
 
 **Tier 2 plan (not a result):** 110.1M params x 2.5B tokens = 1.94e18 training FLOPs, about 4.3 h ($7.24) at 40% MFU
 on an A100 80 GB at $1.68/h. The run script measures the real number in a 5-minute smoke test and waits for a
@@ -64,7 +64,7 @@ multi-head attention), same data order and token budget (262M tokens), 2 seeds e
 ![Ablations](docs/img/ablation.png)
 
 What the numbers support (TinyStories, 10M params, 262M tokens, 2 seeds; full table in
-[docs/results/ablation.md](docs/results/ablation.md)):
+[READ/results/ablation.md](READ/results/ablation.md)):
 
 - **The GPT-2 recipe is clearly worse:** +0.035, about 15x the baseline's seed spread, and it trails for the whole run.
 - **SwiGLU vs GELU is the only single change that shows up:** both GELU seeds (1.6800, 1.6911) are worse than both
@@ -102,7 +102,7 @@ Each design choice is a config switch (`pos_emb`, `norm`, `mlp`, `n_kv_head`), w
 
 - **Tokenizer:** incremental pair counts + lazy heap for training (32,768-token vocab on 203 MB in 40 s). The Rust
   encoder is tested to produce identical ids to the Python reference and encodes 5.7M tokens/s on 16 threads,
-  vs 241k tokens/s for uncached Python ([benchmark](docs/results/tokenizer_benchmark.md)). 2.5B FineWeb-Edu
+  vs 241k tokens/s for uncached Python ([benchmark](READ/results/tokenizer_benchmark.md)). 2.5B FineWeb-Edu
   tokens were encoded on the laptop in 880 s, so no GPU time is spent on data.
 - **Exact resume:** a checkpoint holds model, optimizer, loss scaler, data-loader position, all RNG states and the
   paid seconds so far. Interrupted-then-resumed equals uninterrupted bit for bit, on unit tests and on the real
@@ -111,10 +111,10 @@ Each design choice is a config switch (`pos_emb`, `norm`, `mlp`, `n_kv_head`), w
   training loss as 1 (6.9821 at step 20 in both).
 - **torch.compile:** 1.93x tokens/s and 32% less memory on the laptop GPU with the identical loss.
 - **KV cache:** outputs identical to full recomputation (fp32); 4.1x faster on CPU at 480 tokens and 3.1x for GPT-2
-  on the GPU at 1000 tokens ([benchmark](docs/results/kv_cache.md)).
+  on the GPU at 1000 tokens ([benchmark](READ/results/kv_cache.md)).
 - **Cost control:** pre-flight checklist on the laptop, 5-minute smoke test with a cost projection, typed
   confirmation, dollar cap, checkpoints pushed to the Hub every 30 minutes, and `brev stop/delete` printed on
-  every exit ([runbook](cloud/RUNBOOK.md)).
+  every exit ([runbook](READ/RUNBOOK.md)).
 - **Tests:** 119 pytest tests (tokenizer round trip and Rust == Python, model variants, causality, KV cache,
   weight tying, overfitting a batch, SFT loss mask, loader resume, trainer resume/SIGTERM/budget, evaluation).
 
@@ -131,7 +131,7 @@ python scripts/evaluate.py --model checkpoints/laptop_small/best.pt --model gpt2
 python scripts/sample.py --model checkpoints/laptop_small/best.pt --prompt "Once upon a time"
 python scripts/ablate.py                                              # 6 variants x 2 seeds
 python scripts/prepare_fineweb.py --tokens 2.5e9 --hub_repo <user>/<dataset>   # Tier 2 data
-# cloud: cloud/RUNBOOK.md (setup.sh -> run_tier2.sh); SFT: run_tier3.sh or --preset sft locally
+# cloud: READ/RUNBOOK.md (setup.sh -> run_tier2.sh); SFT: run_tier3.sh or --preset sft locally
 python scripts/chat.py --model checkpoints/sft/best.pt
 ```
 
@@ -142,7 +142,7 @@ python scripts/chat.py --model checkpoints/sft/best.pt
 | `llm/` | `bpe.py` tokenizer, `fast.py` Rust bridge, `model.py`, `data.py` loader, `sft_data.py` chat template + mask, `trainer.py`, `evaluate.py`, `inference.py` |
 | `fastbpe/` | Rust/PyO3 parallel encoder |
 | `scripts/` | `prepare_*`, `train.py`, `evaluate.py`, `sample.py`, `chat.py`, `ablate.py`, `plot_logs.py`, `bench_tokenizer.py`, `check_shards.py` |
-| `cloud/` | `setup.sh`, `run_tier2.sh`, `run_tier3.sh`, `preflight.sh`, `RUNBOOK.md` |
+| `cloud/` | `setup.sh`, `run_tier2.sh`, `run_tier3.sh`, `preflight.sh` (runbook: `READ/RUNBOOK.md`) |
 | `app.py` | Gradio demo (base + chat tabs) |
 | `docs/` | results, plots, developer guide |
 

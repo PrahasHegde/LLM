@@ -3,7 +3,7 @@
 GPT-style LM built from scratch (tokenizer, model, training, SFT). Portfolio project:
 code must be clean, tested, measured, cost-aware.
 
-## Budget (update after every cloud session; source of truth: COSTS.md)
+## Budget (update after every cloud session; source of truth: READ/COSTS.md)
 - Hard cap: **$50**. Target: < $30. Phase budgets: Tier 2 <= $20, Tier 3 <= $5.
 - Spent so far: **~$6.36** (confirm in Brev console). Remaining: **~$43.64**.
 - Never exceed a phase budget without asking. Never launch paid instances; the user does.
@@ -14,23 +14,23 @@ code must be clean, tested, measured, cost-aware.
 ## Status (update at the end of every stage)
 - Done + committed: stage 1 tokenizer, stage 2 model, stage 3 data (llm/data.py TokenLoader with exact
   resume + SFT masks, llm/sft_data.py chat template, scripts/prepare_data.py, prepare_fineweb.py,
-  prepare_sft.py; tokenizer benchmark in docs/results/tokenizer_benchmark.md).
+  prepare_sft.py; tokenizer benchmark in READ/results/tokenizer_benchmark.md).
 - Local data: data/tinystories/{tokenizer.json, train.bin (448.2M tok), val.bin (4.5M tok), meta.json}.
   FineWeb (2.5B tok, vocab 32768) and SFT data NOT built yet: both scripts smoke-tested on tiny sizes only.
   One FineWeb parquet (2.15 GB) is in the HF cache. Full run: ~14 GB download, ~5 GB of shards.
 - Done + committed: stage 4 train.py (llm/trainer.py + scripts/train.py, tests/test_trainer.py). Validated on
   laptop: debug (CPU), laptop_small (mb16: 49.9k tok/s, 2.25 GB), gpt2_124m shape 20 steps + budget stop + resume
-  (docs/results/laptop_training.md). NOT yet validated: DDP/torchrun (fails on Windows: c10d rendezvous) and
+  (READ/results/laptop_training.md). NOT yet validated: DDP/torchrun (fails on Windows: c10d rendezvous) and
   torch.compile -> need a Linux env (WSL Ubuntu has GPU but no torch; system Python 3.14 too new -> use a
   pinned 3.11 venv, same as cloud/setup.sh). (HellaSwag hook added in stage 5.)
 - Done + committed: stage 5 evaluation (llm/evaluate.py, llm/eval_prompts.py, scripts/evaluate.py,
   tests/test_evaluate.py): val loss/ppl + bits/byte (tokenizer-independent; val text recovered from shards),
   HellaSwag completion-style (HF Rowan/hellaswag val parquet; GitHub jsonl URL is 404), GPT-2 124M via our
   own classes, sample + chat markdown tables. Trainer: HellaSwag every --hellaswag_every_tokens (gpt2_124m:
-  250M), tokenizer.json copied into out_dir. GPT-2 baseline: docs/results/gpt2_baseline/.
+  250M), tokenizer.json copied into out_dir. GPT-2 baseline: READ/results/gpt2_baseline/.
 - Done + committed: stage 7 tools: llm/inference.py (streaming, UTF-8 safe), scripts/sample.py (--benchmark KV
   cache), chat.py, app.py (Gradio, repo root), ablate.py (resumable sweep, 6 variants x 2 seeds), plot_logs.py,
-  cloud/ (setup.sh, run_tier2.sh, run_tier3.sh, requirements-cloud.txt, RUNBOOK.md with pre-flight checklist).
+  cloud/ (setup.sh, run_tier2.sh, run_tier3.sh, requirements-cloud.txt, READ/RUNBOOK.md with pre-flight checklist).
   Linux validated in WSL: setup.sh 385 s on home internet; 2-proc DDP (gloo) gives the identical train loss as
   1 process (found + fixed: Gloo has no ReduceOp.AVG). WSL venv: ~/llm-venv.
 - SFT data DONE: data/sft (49,972 train convs, 46.7M tokens, 33.4M trained; 1,000 val), uploaded to private HF
@@ -42,21 +42,21 @@ code must be clean, tested, measured, cost-aware.
 - Pre-flight PASSED (cloud/preflight.sh, 809 s, CPU): tests, shard integrity, 20-step Tier 2 shape on FineWeb,
   10+resume == 20 bit-exact, smoke report, 32k eval path + GPT-2, Hub push (throwaway repo deleted).
 - Tier 1 DONE: checkpoints/laptop_small; full val 1.550 / ppl 4.71 / 0.525 bpb (GPT-2: 0.853 bpb on same text);
-  HellaSwag 0.272; 1.66 h, 55.7k tok/s, $0. docs/results/tier1/, docs/img/tier1_loss.png, docs/results/kv_cache.md
+  HellaSwag 0.272; 1.66 h, 55.7k tok/s, $0. READ/results/tier1/, docs/img/tier1_loss.png, READ/results/kv_cache.md
   (KV cache exact in fp32; 4.1x on CPU at 480 tok, GPT-2 GPU 3.1x at 1000; small-model GPU decode dispatch-bound).
 - torch.compile VERIFIED in WSL: 1.93x tokens/s (112k vs 58k), 1.56 vs 2.30 GB, identical loss (laptop_small).
   Ablations should run in WSL with --compile true (~2x faster). setup.sh: pins setuptools; gcc via apt if
   passwordless sudo, else Zig cc from PyPI as venv-local `gcc`; compile check before training. Full setup in WSL
   re-verified (103 s with warm uv cache). WSL user password is forgotten (owner can reset it from PowerShell:
   `wsl -d Ubuntu -u root passwd <user>`).
-- Ablation sweep DONE 2026-12-30 (WSL, compile, 7.7 h, $0): docs/results/ablation.md, docs/img/ablation.png, README.
+- Ablation sweep DONE 2026-12-30 (WSL, compile, 7.7 h, $0): READ/results/ablation.md, docs/img/ablation.png, README.
   Val loss 2 seeds: baseline 1.6734+-0.0022; learned_pos/layernorm/gqa = noise; gelu_mlp +0.012 (+-0.008);
   gpt2_style +0.035. Seed-1 runs of the first 3 variants were slowed by other laptop load -> tokens/s = faster seed.
   Rerun: `wsl -d Ubuntu -- bash /mnt/c/dev/llm-from-scratch/cloud/run_ablations_wsl.sh` (plot on Windows).
 - Docs stage DONE (committed): README.md (real Tier 1/GPT-2 numbers, Tier 2/3 + ablations as placeholders),
-  docs/developer_guide.md (22 sections, 37 interview Q&A, only measured/computed numbers), .github/workflows/ci.yml
+  READ/developer_guide.md (22 sections, 37 interview Q&A, only measured/computed numbers), .github/workflows/ci.yml
   (CPU torch, builds fastbpe, pytest; green on GitHub). Ablation table filled.
-- 2026-12-30: owner chose the CLOUD for Tier 2 (laptop measured 9.4k tok/s = ~74 h; docs/results/laptop_training.md).
+- 2026-12-30: owner chose the CLOUD for Tier 2 (laptop measured 9.4k tok/s = ~74 h; READ/results/laptop_training.md).
   Repo shipped to the instance as C:\dev\llm-from-scratch.bundle (`git clone -b main ...bundle`).
 - Tier 2 DONE 2026-12-30 on Brev A100 80GB (Massed Compute $1.72/h; the $1.68 offer was gone): 2.5B tok, 3.27 h,
   217k tok/s, MFU 54%, 21.3 GB, $5.62 trainer-billed. Final val 3.292 (best 3.289 @4750), HellaSwag 0.2785 (GPT-2 0.2972),
@@ -93,7 +93,8 @@ code must be clean, tested, measured, cost-aware.
 
 ## Layout
 - `llm/` importable library (bpe, fast, model, data, ...); `scripts/` CLIs; `fastbpe/` Rust/PyO3;
-  `cloud/` setup + runbook; `tests/` pytest.
+  `cloud/` setup scripts; `tests/` pytest;
+  `READ/` all docs (developer_guide, SPEC, COSTS, RUNBOOK, results/ reports + results.json); README.md + CLAUDE.md stay at root.
 
 ## Style
 - Type hints + docstrings on public functions. Pure functions where possible.

@@ -25,7 +25,7 @@ stop_banner() {
   echo "################################################################################"
   echo "#  BILLING CONTINUES UNTIL YOU STOP THE INSTANCE. From your laptop run:"
   echo "#      brev stop ${INSTANCE}   or   brev delete ${INSTANCE}"
-  echo "#  Then add this session to COSTS.md using the times in the Brev console."
+  echo "#  Then add this session to READ/COSTS.md using the times in the Brev console."
   echo "################################################################################"
 }
 trap stop_banner EXIT

@@ -9,7 +9,7 @@ Examples:
     python scripts/plot_logs.py loss checkpoints/laptop_small --out docs/img/tier1_loss.png
     python scripts/plot_logs.py ablation checkpoints/ablation --out docs/img/ablation.png
     python scripts/plot_logs.py hellaswag checkpoints/gpt2_124m --out docs/img/hellaswag.png \
-        --baseline docs/results/gpt2_baseline/results.json
+        --baseline READ/results/gpt2_baseline/results.json
 """
 
 from __future__ import annotations
@@ -217,7 +217,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("runs", type=Path, nargs="+", help="run directories (ablation: the sweep directory)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title")
-    ap.add_argument("--baseline", type=Path, default=Path("docs/results/gpt2_baseline/results.json"))
+    ap.add_argument("--baseline", type=Path, default=Path("READ/results/gpt2_baseline/results.json"))
     args = ap.parse_args(argv)
     if args.kind == "loss":
         plot_loss(args.runs[0], args.out, args.title)

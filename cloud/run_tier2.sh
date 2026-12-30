@@ -8,7 +8,7 @@
 # Flow: (resume if a checkpoint exists) | 5-min smoke test -> cost report -> you type YES
 #       -> full run with --max_budget_usd RUN_BUDGET, checkpoints pushed to HUB_MODEL_REPO
 #       -> the STOP/DELETE commands are printed on every exit, success or failure.
-# Evaluation happens afterwards on the laptop ($0): see cloud/RUNBOOK.md.
+# Evaluation happens afterwards on the laptop ($0): see READ/RUNBOOK.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
@@ -29,7 +29,7 @@ stop_banner() {
   echo "#  BILLING CONTINUES UNTIL YOU STOP THE INSTANCE. From your laptop run:"
   echo "#      brev stop ${INSTANCE}      (keeps the disk; storage may still be billed)"
   echo "#      brev delete ${INSTANCE}    (removes everything; checkpoints are on the Hub)"
-  echo "#  Then add this session to COSTS.md using the times in the Brev console."
+  echo "#  Then add this session to READ/COSTS.md using the times in the Brev console."
   echo "################################################################################"
 }
 trap stop_banner EXIT
