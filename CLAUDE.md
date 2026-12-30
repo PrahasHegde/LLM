@@ -5,7 +5,7 @@ code must be clean, tested, measured, cost-aware.
 
 ## Budget (update after every cloud session; source of truth: COSTS.md)
 - Hard cap: **$50**. Target: < $30. Phase budgets: Tier 2 <= $20, Tier 3 <= $5.
-- Spent so far: **$0.00**. Remaining: **$50.00**.
+- Spent so far: **~$6.36** (confirm in Brev console). Remaining: **~$43.64**.
 - Never exceed a phase budget without asking. Never launch paid instances; the user does.
 - Cloud GPU: **A100 80GB on Brev @ $1.68/h** (chosen on $/token; alternatives seen: A100 40GB SXM4
   Lambda $2.39/h "no stop/start"; 24 GB A10G-class AWS $1.21/h ~3x slower). Default `--gpu_price_per_hour 1.68`.
@@ -58,6 +58,13 @@ code must be clean, tested, measured, cost-aware.
   (CPU torch, builds fastbpe, pytest; green on GitHub). Ablation table filled.
 - 2026-12-30: owner chose the CLOUD for Tier 2 (laptop measured 9.4k tok/s = ~74 h; docs/results/laptop_training.md).
   Repo shipped to the instance as C:\dev\llm-from-scratch.bundle (`git clone -b main ...bundle`).
+- Tier 2 DONE 2026-12-30 on Brev A100 80GB (Massed Compute $1.72/h; the $1.68 offer was gone): 2.5B tok, 3.27 h,
+  217k tok/s, MFU 54%, 21.3 GB, $5.62 trainer-billed. Final val 3.292 (best 3.289 @4750), HellaSwag 0.2785 (GPT-2 0.2972),
+  still rising slowly (+0.002/250M at the end). Hub: prahasH10/gpt2-124m-fineweb (private; best.pt sha256 verified).
+- Tier 3 DONE same instance: SFT 1000 steps x 65,536 (65.5M tok, 1.4 epochs), 0.094 h, $0.16; val 2.82 -> 1.873.
+  Hub: prahasH10/gpt2-124m-chat (private, verified). Found on the laptop first: NaN from fully masked SFT micro-batches
+  (11.7% of windows) -> loss now token-weighted per step (commit 4a76f41). Instance DELETED 14:38. Logs: logs/cloud/.
+  NEXT (laptop, $0): evaluate tier2 vs GPT-2 on FineWeb val (bits/byte, HellaSwag), plots, chat eval base vs SFT, README.
 - GitHub: private PrahasHegde/LLM (origin, main). CI green on first push 2026-12-30 (1m31s, fastbpe built in CI).
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: Tier 2.
