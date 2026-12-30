@@ -81,20 +81,23 @@ def summarize(out: Path, variants: list[str], seeds: list[int], md_path: Path) -
             "val_loss_mean": statistics.mean(losses),
             "val_loss_std": statistics.stdev(losses) if len(losses) > 1 else float("nan"),
             "val_losses": losses, "seeds": len(ms), "step": ms[0]["step"], "params": params,
-            "tok_per_s": statistics.mean(m["tok_per_s"] for m in ms), "hours": sum(m["hours"] for m in ms),
+            # max over seeds: a run that shared the GPU with other work is slower, not representative
+            "tok_per_s": max(m["tok_per_s"] for m in ms), "hours": sum(m["hours"] for m in ms),
         }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     base = summary.get("baseline", {}).get("val_loss_mean")
     lines = ["# Ablations", "", "Preset `ablation` (scripts/train.py); one change per variant; same data order, "
-             "token budget and seeds. Val loss = last evaluation of each run; mean +- std over seeds.", "",
-             "| variant | change | params | steps | val loss | delta vs baseline | tokens/s | hours (wall) |",
-             "|---|---|---|---|---|---|---|---|"]
+             "token budget and seeds. Val loss = last evaluation of each run; mean +- std over seeds. tokens/s = steady-state median of the faster seed (losses do not depend on speed; throughput does on other load). "
+             "Hours = wall time summed over seeds.", "",
+             "| variant | change | params | steps | val loss | per seed | delta vs baseline | tokens/s | hours |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for v, s in summary.items():
         change = ", ".join(f"{k}={x}" for k, x in VARIANTS[v].items()) or "-"
         std = "" if math.isnan(s["val_loss_std"]) else f" +- {s['val_loss_std']:.4f}"
         delta = "-" if base is None or v == "baseline" else f"{s['val_loss_mean'] - base:+.4f}"
         params = f"{s['params'] / 1e6:.2f}M" if s["params"] else "?"
-        lines.append(f"| {v} | {change} | {params} | {s['step']} | {s['val_loss_mean']:.4f}{std} | {delta} | "
+        seeds = " / ".join(f"{x:.4f}" for x in s["val_losses"])
+        lines.append(f"| {v} | {change} | {params} | {s['step']} | {s['val_loss_mean']:.4f}{std} | {seeds} | {delta} | "
                      f"{s['tok_per_s']:,.0f} | {s['hours']:.2f} |")
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

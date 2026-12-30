@@ -681,11 +681,11 @@ class Trainer:
                 # ---- one optimizer step
                 if self.device.type == "cuda":
                     torch.cuda.synchronize(self.device)
-                t0 = time.time()
+                t0 = time.perf_counter()
                 loss, norm = self.train_step()
                 if self.device.type == "cuda":
                     torch.cuda.synchronize(self.device)
-                dt = time.time() - t0
+                dt = max(time.perf_counter() - t0, 1e-9)  # time.time() ticks ~16 ms on Windows
                 if not math.isfinite(loss):
                     raise FloatingPointError(f"loss is {loss} at step {self.step}")
                 step_times.append(dt)

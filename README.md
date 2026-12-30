@@ -36,7 +36,7 @@ nothing here is estimated or copied from elsewhere.
 |---|---|---|---|---|---|
 | Tier 1, laptop, eager (Windows) | 55.7k | ~36%* | 2.25 GB | 1.66 | 0 |
 | Tier 1 model, laptop, `torch.compile` (WSL2) | 112.4k (1.93x) | ~72%* | 1.56 GB | (60-step benchmark) | 0 |
-| Ablation model (10.2M), laptop, compiled | ~132k | ~59%* | 1.31 GB | _running (12 runs)_ | 0 |
+| Ablation model (10.2M), laptop, compiled (WSL2) | 121-128k | ~57%* | 1.31 GB | 7.7 (12 runs, 3.1B tokens) | 0 |
 | Tier 2, A100 80 GB | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
 | Tier 3, _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
 
@@ -54,14 +54,26 @@ multi-head attention), same data order and token budget (262M tokens), 2 seeds e
 
 | variant | change | val loss (mean +- std, 2 seeds) | delta vs baseline |
 |---|---|---|---|
-| baseline | - | _pending_ | - |
-| learned_pos | absolute learned positions | _pending_ | _pending_ |
-| layernorm | LayerNorm instead of RMSNorm | _pending_ | _pending_ |
-| gelu_mlp | GELU MLP instead of SwiGLU (param-matched) | _pending_ | _pending_ |
-| gpt2_style | all of the above + biases | _pending_ | _pending_ |
-| gqa | 2 key/value heads for 4 query heads | _pending_ | _pending_ |
+| baseline | - | 1.6734 +- 0.0022 | - |
+| learned_pos | absolute learned positions | 1.6736 +- 0.0018 | +0.0002 (noise) |
+| layernorm | LayerNorm instead of RMSNorm | 1.6736 +- 0.0029 | +0.0002 (noise) |
+| gelu_mlp | GELU MLP instead of SwiGLU (param-matched) | 1.6856 +- 0.0078 | +0.012 |
+| gpt2_style | all of the above + biases | 1.7088 +- 0.0001 | **+0.035** |
+| gqa | 2 key/value heads for 4 query heads (-6% params) | 1.6753 +- 0.0022 | +0.0019 (noise) |
 
-_Plot pending: docs/img/ablation.png._ Differences smaller than the seed-to-seed spread will be reported as noise.
+![Ablations](docs/img/ablation.png)
+
+What the numbers support (TinyStories, 10M params, 262M tokens, 2 seeds; full table in
+[docs/results/ablation.md](docs/results/ablation.md)):
+
+- **The GPT-2 recipe is clearly worse:** +0.035, about 15x the baseline's seed spread, and it trails for the whole run.
+- **SwiGLU vs GELU is the only single change that shows up:** both GELU seeds (1.6800, 1.6911) are worse than both
+  baseline seeds (1.6718, 1.6750), but with 2 noisy seeds the size of the gap is uncertain.
+- **RoPE vs learned positions and RMSNorm vs LayerNorm:** no measurable difference at this scale and context (256).
+  Their benefits are usually argued for longer contexts and larger models, which this sweep does not test.
+- **GQA (2 KV heads) costs nothing measurable** while shrinking the KV cache 2x and the model by 6%.
+- Together the GPT-2 changes cost more than GELU alone (+0.035 vs +0.012), although learned positions and LayerNorm
+  are neutral alone. Biases were not tested alone, so this sweep cannot say where the extra +0.023 comes from.
 
 ## Chat examples
 

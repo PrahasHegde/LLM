@@ -7,4 +7,9 @@ cd "$(dirname "$0")/.."
 source "${VENV:-$HOME/llm-venv}/bin/activate"
 export PYTHONUNBUFFERED=1
 python scripts/ablate.py "$@" -- --compile true
-python scripts/plot_logs.py ablation checkpoints/ablation --out docs/img/ablation.png
+# matplotlib is not in the training venv: plot here if available, else on Windows
+if python -c "import matplotlib" 2>/dev/null; then
+  python scripts/plot_logs.py ablation checkpoints/ablation --out docs/img/ablation.png
+else
+  echo "plot on Windows: python scripts/plot_logs.py ablation checkpoints/ablation --out docs/img/ablation.png"
+fi

@@ -7,5 +7,6 @@ GPU: A100 80GB on Brev @ $1.68/h. Storage on the instance and any other charges 
 |---|---|---|---|---|---|---|---|
 | 2026-12-29 | stages 1-3 (tokenizer, model, data prep) | laptop | 0 | 0.00 | 0.00 | 50.00 | all tokenization on the laptop |
 | 2026-12-29 | Tier 1 (laptop_small, 328M tokens) + FineWeb/SFT prep + pre-flight | laptop | 0 (1.66 h laptop GPU) | 0.00 | 0.00 | 50.00 | 55.7k tok/s, val 1.550 (full split) |
+| 2026-12-30 | ablation sweep (12 runs x 262M tokens, WSL2 + compile) | laptop | 0 (7.7 h laptop GPU) | 0.00 | 0.00 | 50.00 | 121-128k tok/s; docs/results/ablation.md |
 
 Rules: every cloud session gets a row (start/stop time from the Brev console, not from the script's estimate).
