@@ -143,7 +143,7 @@ distribution; it is a check that the pipeline works, not a claim of a better mod
 | GPT-2 style (all of the above + biases) | 1.7088 | **+0.035** |
 
 **Tier 2** (FineWeb-Edu, 2.5B tokens): validation loss during training 3.292 at the end (best 3.289 at step 4750,
-on a 20-batch subset); on the full 10.5M-token validation split 3.313, perplexity 27.4.
+on a 20-batch subset); on the full 10.5M-token validation split 3.313, perplexity 27.5.
 HellaSwag climbed from 0.243 (250M tokens) to **0.2785** (2.5B tokens); OpenAI GPT-2 124M scores 0.2972 with
 the same scoring code, after training on far more data (its exact token count was not published). Head-to-head on
 the same 48.4 MB of FineWeb-Edu validation text ([results/tier2/report.md](results/tier2/report.md)):

@@ -40,7 +40,7 @@ examples.
 - **HellaSwag** is scored completion-style: each ending's loss given the context, normalized by length. Random
   chance is 0.25. Ours rose steadily during training, from 0.243 at 250M tokens to 0.278 at 2.5B, and was still
   rising at the end.
-- Validation loss is 3.313 per token of our 32k tokenizer (perplexity 27.4) on the full 10.5M-token split.
+- Validation loss is 3.313 per token of our 32k tokenizer (perplexity 27.5) on the full 10.5M-token split.
 
 ## Architecture
 
