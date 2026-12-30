@@ -5,7 +5,7 @@ code must be clean, tested, measured, cost-aware.
 
 ## Budget (update after every cloud session; source of truth: READ/COSTS.md)
 - Hard cap: **$50**. Target: < $30. Phase budgets: Tier 2 <= $20, Tier 3 <= $5.
-- Spent so far: **~$6.36** (confirm in Brev console). Remaining: **~$43.64**.
+- Spent so far: **$6.41** (Brev console, 2026-12-30). Remaining: **$43.59**.
 - Never exceed a phase budget without asking. Never launch paid instances; the user does.
 - Cloud GPU: **A100 80GB on Brev @ $1.68/h** (chosen on $/token; alternatives seen: A100 40GB SXM4
   Lambda $2.39/h "no stop/start"; 24 GB A10G-class AWS $1.21/h ~3x slower). Default `--gpu_price_per_hour 1.68`.

@@ -179,10 +179,10 @@ answers on 30 fixed prompts, base vs SFT: [results/tier3/report.md](results/tier
 | ablations (12 runs) | laptop GPU, WSL2 | 7.7 h | 0 |
 | Tier 2 smoke test (5 min) + run | A100 80 GB @ $1.72/h | 3.27 h of training | 0.16 + 5.62 |
 | Tier 3 smoke test (3 min) + run | same instance | 0.094 h of training | 0.10 + 0.16 |
-| boot, setup, idle minutes | same instance | ~0.2 h | ~0.30 |
-| **total** | | ~3.70 h of instance time | **~$6.36 of the $50 cap** |
+| boot, setup, idle minutes | same instance | ~0.2 h | 0.37 |
+| **total** | | ~3.73 h of instance time | **$6.41 of the $50 cap** |
 
-The instance total is deploy-to-delete time x price; the Brev console has the exact figure ([COSTS.md](COSTS.md)).
+The total is the Brev console's figure for the instance ([COSTS.md](COSTS.md)); my deploy-to-delete estimate was $6.36.
 Why it came in under plan: the plan assumed 40% MFU (4.3 h); the run reached 54% (3.27 h), and Tier 3 ran on the
 same instance (6 minutes) instead of 2.3 h on the laptop.
 
@@ -629,7 +629,7 @@ $0 on the laptop. The sequence ([RUNBOOK.md](RUNBOOK.md)):
 54% MFU, 21.3 GB and a projected 3.25 h / $5.58; the owner approved. Tier 2 ran 3.27 h with checkpoints on the Hub
 every 30 minutes. Tier 3 then ran on the same instance (6 minutes instead of 2.3 h on the laptop). Hashes of the
 Hub copies were checked against the instance, logs copied to the laptop, and the instance deleted: ~3.7 h of
-instance time, ~$6.36 in total.
+instance time, $6.41 in total (Brev console).
 
 ## 19. Debugging
 
@@ -734,7 +734,7 @@ instance time, ~$6.36 in total.
 36. **How do you run a fair ablation?** One change, same data order and budget, several seeds, and only report
     differences larger than the seed-to-seed spread.
 37. **How do you keep cloud costs down?** Prove everything on the laptop, tokenize locally, smoke-test with a cost
-    projection, cap dollars in the trainer, checkpoint often, stop the instance from outside. Here: $6.36 for
+    projection, cap dollars in the trainer, checkpoint often, stop the instance from outside. Here: $6.41 for
     both tiers against a $50 cap.
 38. **Why did SFT produce NaN, and how did you find it?** 11.7% of 1024-token SFT windows have no assistant token,
     so a micro-batch's mean loss was 0/0. Found by a 20-step laptop SFT run on a real checkpoint before using

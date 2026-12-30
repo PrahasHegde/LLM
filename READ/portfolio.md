@@ -10,7 +10,7 @@ Every number below is from the project's logs (see [results/](results/) and [COS
   model code; 121 tests and CI.
 - **Pretrained a 110M-parameter model on 2.5B FineWeb-Edu tokens** on one A100 in 3.27 h, at 54% MFU, for $5.62.
   It came within 0.6% of OpenAI GPT-2 124M on bits per byte (1.037 vs 1.031) under the same evaluation code, then
-  was fine-tuned into a chat model in 6 minutes. Total cloud spend: ~$6.36 of a $50 budget.
+  was fine-tuned into a chat model in 6 minutes. Total cloud spend: $6.41 of a $50 budget.
 - **Engineered for cost and reliability:** bit-exact resume, in-trainer dollar caps, 30-minute checkpoints to the
   Hugging Face Hub, and laptop testing that caught 9 bugs before they could cost GPU time. One was a NaN in SFT from
   fully masked batches (11.7% of training windows). Ran a 12-run architecture ablation: the GPT-2 recipe cost

@@ -44,7 +44,7 @@ All numbers below come from logs in [READ/results/](READ/results/). Nothing here
 | Tier 3 SFT, same A100, compiled | 208k | 52% | 11.7 GB | 0.094 | 0.16 |
 
 \* MFU on the laptop uses an *estimated* peak of 15 TFLOP/s; the compiled 72% shows that estimate is low, so read
-laptop MFU as relative only. Total spend: **~$6.36 of the $50 cap** ($6.04 of training plus instance boot, setup
+laptop MFU as relative only. Total spend: **$6.41 of the $50 cap** ($6.04 of training plus instance boot, setup
 and idle minutes; [READ/COSTS.md](READ/COSTS.md)).
 
 **Plan vs actual (Tier 2):** 110.1M params x 2.5B tokens = 1.94e18 training FLOPs. Planned at 40% MFU: 4.3 h,
