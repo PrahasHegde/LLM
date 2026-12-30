@@ -1,11 +1,13 @@
-"""Gradio demo: a base-model completion tab and a chat tab (runs on a free CPU HF Space).
+"""Gradio demo: chat with the SFT model, continue text with the base model, and read how both were built.
 
 Models come from environment variables (local paths or ``hf:<user>/<repo>/<file>.pt``):
     BASE_MODEL   pretrained checkpoint for text completion
-    CHAT_MODEL   SFT checkpoint for chat (the tab explains itself if unset)
+    CHAT_MODEL   SFT checkpoint for chat (each tab explains itself if its model is unset)
 
-Local run:
-    BASE_MODEL=checkpoints/laptop_small/best.pt python app.py
+Local run (PowerShell):
+    $env:BASE_MODEL = "hf:prahasH10/gpt2-124m-fineweb/best.pt"
+    $env:CHAT_MODEL = "hf:prahasH10/gpt2-124m-chat/best.pt"
+    python app.py
 """
 
 from __future__ import annotations
@@ -25,7 +27,6 @@ from llm.inference import (
 DEVICE = torch.device("cuda" if torch.cuda.is_available() and os.environ.get("APP_DEVICE") != "cpu" else "cpu")
 torch.set_num_threads(max(1, os.cpu_count() or 1))
 
-
 # Prompts in the style of the training data, checked on the real models (fluent output; facts are often wrong).
 BASE_PROMPTS = [
     "Photosynthesis is the process by which",
@@ -41,6 +42,10 @@ CHAT_PROMPTS = [
     "What is the water cycle?",
     "Suggest a name for a pet goldfish.",
 ]
+# Best setting in a 6-question test (README): a short-answer system prompt at temperature 0.3 made replies short
+# and direct (1/6 correct vs 0/6 with no system prompt at 0.7). It changes style, not knowledge.
+DEFAULT_SYSTEM = "You are a helpful, accurate assistant. Answer in one or two short sentences."
+DEFAULT_CHAT_TEMPERATURE = 0.3
 
 
 @lru_cache(maxsize=2)
@@ -49,6 +54,7 @@ def get_model(spec: str) -> LoadedModel:
 
 
 def complete_fn(prompt: str, max_new_tokens: int, temperature: float, top_k: int, top_p: float) -> Iterator[str]:
+    """Stream the base model's continuation of ``prompt`` (the prompt is included in the output)."""
     spec = os.environ.get("BASE_MODEL")
     if not spec:
         yield "BASE_MODEL is not set."
@@ -61,7 +67,9 @@ def complete_fn(prompt: str, max_new_tokens: int, temperature: float, top_k: int
         yield text
 
 
-def chat_fn(message: str, history: list[dict], max_new_tokens: int, temperature: float) -> Iterator[str]:
+def chat_fn(message: str, history: list[dict], max_new_tokens: int, temperature: float,
+            system: str = "") -> Iterator[str]:
+    """Stream the chat model's reply to ``message``, given the conversation so far and an optional system prompt."""
     spec = os.environ.get("CHAT_MODEL")
     if not spec:
         yield "The chat model (CHAT_MODEL) is not configured yet."
@@ -70,7 +78,8 @@ def chat_fn(message: str, history: list[dict], max_new_tokens: int, temperature:
     if not has_chat_tokens(lm.tok):
         yield "CHAT_MODEL has no chat tokens; it must be an SFT checkpoint."
         return
-    msgs = [{"role": m["role"], "content": _text(m["content"])} for m in history if m["role"] in ("user", "assistant")]
+    msgs = [{"role": "system", "content": system.strip()}] if system and system.strip() else []
+    msgs += [{"role": m["role"], "content": _text(m["content"])} for m in history if m["role"] in ("user", "assistant")]
     msgs.append({"role": "user", "content": message})
     msgs = fit_chat_history(lm.tok, msgs, lm.model.cfg.block_size, int(max_new_tokens))
     reply = ""
@@ -89,32 +98,149 @@ def _text(content: object) -> str:
     return str(content)
 
 
+# ----------------------------------------------------------------------------------------------- look and feel
+THEME = gr.themes.Base(
+    primary_hue=gr.themes.colors.indigo,
+    secondary_hue=gr.themes.colors.violet,
+    neutral_hue=gr.themes.colors.slate,
+    font=[gr.themes.GoogleFont("Inter"), "ui-sans-serif", "system-ui", "sans-serif"],
+    font_mono=[gr.themes.GoogleFont("JetBrains Mono"), "ui-monospace", "monospace"],
+    radius_size=gr.themes.sizes.radius_lg,
+).set(
+    body_background_fill="#f6f7fb",
+    body_background_fill_dark="#0b0d17",
+    block_background_fill="#ffffff",
+    block_background_fill_dark="#131628",
+    block_border_width="1px",
+    block_shadow="0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.04)",
+    button_primary_background_fill="linear-gradient(90deg, #4f46e5, #7c3aed)",
+    button_primary_background_fill_hover="linear-gradient(90deg, #4338ca, #6d28d9)",
+    button_primary_text_color="#ffffff",
+)
+
+CSS = """
+.gradio-container { max-width: 1120px !important; margin: 0 auto !important; }
+#hero {
+  background: radial-gradient(1200px 400px at 0% 0%, #6366f1 0%, transparent 60%),
+              radial-gradient(900px 400px at 100% 0%, #8b5cf6 0%, transparent 55%),
+              linear-gradient(135deg, #111327 0%, #1e1b4b 100%);
+  border-radius: 20px; padding: 34px 36px 28px; color: #fff; margin-bottom: 8px;
+}
+#hero .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: 12px; color: #c7d2fe; font-weight: 600; }
+#hero h1 { font-size: 34px; line-height: 1.15; margin: 8px 0 10px; font-weight: 750; color: #fff; }
+#hero p { color: #dbe1ff; font-size: 15.5px; max-width: 760px; margin: 0; }
+#hero .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+#hero .stat { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
+  border-radius: 999px; padding: 7px 14px; font-size: 13px; color: #eef1ff; backdrop-filter: blur(6px); }
+#hero .stat b { color: #fff; font-weight: 700; margin-right: 4px; }
+.note { font-size: 13px; color: #64748b; margin: 4px 2px 0; }
+.dark .note { color: #94a3b8; }
+#footer { text-align: center; font-size: 13px; color: #64748b; padding: 18px 0 6px; }
+#footer a { color: #6366f1; text-decoration: none; margin: 0 8px; }
+.about table { font-size: 14px; }
+"""
+
+HERO = """
+<div id="hero">
+  <div class="eyebrow">Built from scratch &middot; PyTorch</div>
+  <h1>A GPT trained from zero, for $6.41</h1>
+  <p>Our own tokenizer, transformer, training loop and fine-tuning, with no <code>transformers</code> library.
+     Pretrained on 2.5B tokens of educational web text, then fine-tuned to chat.</p>
+  <div class="stats">
+    <span class="stat"><b>110M</b>parameters</span>
+    <span class="stat"><b>2.5B</b>training tokens</span>
+    <span class="stat"><b>3.3 h</b>on one A100</span>
+    <span class="stat"><b>within 0.6%</b>of GPT-2 on bits/byte</span>
+    <span class="stat"><b>$6.41</b>total cloud cost</span>
+  </div>
+</div>
+"""
+
+ABOUT = """
+### How it was built
+1. **Tokenizer:** byte-level BPE (32,768 tokens), trained on FineWeb-Edu. A Rust encoder matches the Python
+   reference token for token and runs 23.7x faster.
+2. **Model:** a 12-layer, 768-wide decoder-only transformer with RoPE, RMSNorm, SwiGLU and tied embeddings
+   (110.1M parameters).
+3. **Pretraining:** 2.5B tokens of FineWeb-Edu on one A100 80 GB in 3.27 h, at 54% MFU, for $5.62.
+4. **Chat fine-tuning:** 50k conversations (smol-smoltalk), loss on assistant replies only. 6 minutes, $0.16.
+
+### Results (same evaluation code for both models)
+
+| model | params | bits/byte (FineWeb-Edu val) | HellaSwag |
+|---|---|---|---|
+| OpenAI GPT-2 124M | 124.4M | 1.0311 | 0.297 |
+| **this model** | 110.1M | 1.0369 | 0.278 |
+
+### What to expect
+The chat model has learned the *format* of an assistant, not reliable *knowledge*. In a 6-question test of simple
+facts it answered 1 correctly. Treat its answers as a demonstration of what 110M parameters can do, not as
+information.
+
+Models: [gpt2-124m-fineweb](https://huggingface.co/prahasH10/gpt2-124m-fineweb) ·
+[gpt2-124m-chat](https://huggingface.co/prahasH10/gpt2-124m-chat)
+"""
+
+FOOTER = """
+<div id="footer">
+  <a href="https://huggingface.co/prahasH10/gpt2-124m-fineweb" target="_blank">Base model</a> ·
+  <a href="https://huggingface.co/prahasH10/gpt2-124m-chat" target="_blank">Chat model</a>
+</div>
+"""
+
+CHAT_PLACEHOLDER = (
+    "<div style='text-align:center; opacity:.75'><h3 style='margin-bottom:4px'>Ask a question</h3>"
+    "<p>A 110M-parameter model, fine-tuned to chat. Fluent, fast and often wrong.</p></div>"
+)
+
+
 def build() -> gr.Blocks:
-    with gr.Blocks(title="LLM from scratch") as demo:
-        gr.Markdown("# GPT built from scratch\nTokenizer, model, training and fine-tuning written from scratch "
-                    "in PyTorch. Small models: expect fluent-looking text, not facts.")
-        with gr.Tab("Base model"):
-            # The base model was pretrained on FineWeb-Edu (educational web pages): it continues the start of an
-            # explanatory sentence best. It does not follow instructions; use the Chat tab for questions.
-            prompt = gr.Textbox(label="Prompt", value=BASE_PROMPTS[0], lines=3,
-                                info="Start a sentence, as in an encyclopedia or textbook; the model continues it.")
-            gr.Examples([[p] for p in BASE_PROMPTS], inputs=prompt, label="Example prompts")
-            with gr.Row():
-                n = gr.Slider(16, 400, value=150, step=1, label="max new tokens")
-                temp = gr.Slider(0.0, 1.5, value=0.8, step=0.05, label="temperature (0 = greedy)")
-                top_k = gr.Slider(0, 200, value=50, step=1, label="top-k (0 = off)")
-                top_p = gr.Slider(0.1, 1.0, value=1.0, step=0.05, label="top-p")
-            out = gr.Textbox(label="Completion", lines=10)
-            gr.Button("Generate", variant="primary").click(complete_fn, [prompt, n, temp, top_k, top_p], out)
-        with gr.Tab("Chat"):
-            gr.ChatInterface(
-                chat_fn,
-                additional_inputs=[gr.Slider(16, 400, value=200, step=1, label="max new tokens"),
-                                   gr.Slider(0.0, 1.5, value=0.7, step=0.05, label="temperature")],
-                examples=[[q] for q in CHAT_PROMPTS],
-            )
+    """The demo layout: hero header, Chat / Text completion / About tabs, footer."""
+    with gr.Blocks(title="GPT from scratch") as demo:
+        gr.HTML(HERO)
+        with gr.Tabs():
+            with gr.Tab("Chat"):
+                gr.ChatInterface(
+                    chat_fn,
+                    chatbot=gr.Chatbot(height=460, show_label=False, placeholder=CHAT_PLACEHOLDER),
+                    textbox=gr.Textbox(placeholder="Message the model...", show_label=False, scale=7),
+                    additional_inputs=[
+                        gr.Slider(16, 400, value=120, step=1, label="Max new tokens"),
+                        gr.Slider(0.0, 1.5, value=DEFAULT_CHAT_TEMPERATURE, step=0.05, label="Temperature"),
+                        gr.Textbox(value=DEFAULT_SYSTEM, label="System prompt", lines=2),
+                    ],
+                    additional_inputs_accordion=gr.Accordion("Generation settings", open=False),
+                    examples=[[q] for q in CHAT_PROMPTS],
+                )
+                gr.Markdown("Short, direct answers come from the system prompt at a low temperature. It changes "
+                            "the style, not what the model knows.", elem_classes="note")
+            with gr.Tab("Text completion"):
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=5):
+                        prompt = gr.Textbox(label="Start of a sentence", value=BASE_PROMPTS[0], lines=4,
+                                            info="Write the way an encyclopedia or textbook would; the base "
+                                                 "model continues it.")
+                        with gr.Row():
+                            go = gr.Button("Continue", variant="primary", scale=3)
+                            clear = gr.Button("Clear", variant="secondary", scale=1)
+                        gr.Examples([[p] for p in BASE_PROMPTS], inputs=prompt, label="Try one")
+                        with gr.Accordion("Sampling settings", open=False):
+                            n = gr.Slider(16, 400, value=150, step=1, label="Max new tokens")
+                            temp = gr.Slider(0.0, 1.5, value=0.8, step=0.05, label="Temperature (0 = greedy)")
+                            top_k = gr.Slider(0, 200, value=50, step=1, label="Top-k (0 = off)")
+                            top_p = gr.Slider(0.1, 1.0, value=1.0, step=0.05, label="Top-p")
+                    with gr.Column(scale=6):
+                        out = gr.Textbox(label="Continuation", lines=16, interactive=False)
+                go.click(complete_fn, [prompt, n, temp, top_k, top_p], out)
+                prompt.submit(complete_fn, [prompt, n, temp, top_k, top_p], out)
+                clear.click(lambda: ("", ""), None, [prompt, out])
+                gr.Markdown("The base model was never taught to follow instructions: it continues text. Ask "
+                            "questions in the Chat tab.", elem_classes="note")
+            with gr.Tab("About"):
+                gr.Markdown(ABOUT, elem_classes="about")
+        gr.HTML(FOOTER)
     return demo
 
 
 if __name__ == "__main__":
-    build().queue().launch()
+    build().queue().launch(theme=THEME, css=CSS)
