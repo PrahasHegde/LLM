@@ -1,7 +1,7 @@
 # GPT from scratch: tokenizer, model, training and chat fine-tuning on a $50 budget
 
-**Demo:** _pending (Hugging Face Space)_ · **Models:** private for now: `prahasH10/gpt2-124m-fineweb` (base),
-`prahasH10/gpt2-124m-chat` (SFT) ·
+**Models:** [gpt2-124m-fineweb](https://huggingface.co/prahasH10/gpt2-124m-fineweb) (base) ·
+[gpt2-124m-chat](https://huggingface.co/prahasH10/gpt2-124m-chat) (SFT) · **Demo:** `python app.py` (local Gradio) ·
 **Guide:** [READ/developer_guide.md](READ/developer_guide.md)
 
 A GPT-style language model built end to end without HF `transformers`, `tiktoken` or `sentencepiece`:
@@ -12,8 +12,7 @@ not need a big GPU runs on a 4 GB laptop; the one cloud run is planned, smoke-te
 
 ## Results
 
-All numbers below come from logs in [READ/results/](READ/results/). Rows marked _pending_ have not been run yet;
-nothing here is estimated or copied from elsewhere.
+All numbers below come from logs in [READ/results/](READ/results/). Nothing here is estimated or copied from elsewhere.
 
 | model | params | data | tokens | val loss | bits/byte | HellaSwag acc_norm | hardware | time | cost |
 |---|---|---|---|---|---|---|---|---|---|
