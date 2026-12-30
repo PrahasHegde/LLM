@@ -18,6 +18,12 @@ Chosen: micro_batch 16. Projection for the 5000-step Tier 1 run (328M tokens): ~
 
 ~9.6-10.5k tokens/s, peak 2.95 GB. Budget stop at step 9 (`--max_budget_usd`) then `--resume` to step 20 worked.
 
+## Real Tier 2 config on the laptop (2026-12-30, WSL2, torch.compile)
+
+gpt2_124m on FineWeb-Edu (vocab 32768, 110.12M params), micro_batch 4, block 1024, 25 steps: **9,400 tokens/s**,
+peak 4.48 GB (more than the 4 GB card, so it already spills into shared memory). The full 2.5B tokens would take
+about 74 h of nonstop training (~3.1 days), vs a planned ~4.3 h on an A100.
+
 ## Tier 1 run (laptop_small, 2026-12-29)
 
 5000 steps x 65,536 tokens = 327.7M TinyStories tokens. Median 55.7k tokens/s, MFU ~36% (estimated peak),
