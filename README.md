@@ -292,10 +292,20 @@ Diagram and walkthrough: [developer guide, A3](READ/developer_guide.md#a3-system
 
 ## Try it
 
+![Web demo: chat tab](docs/img/demo_chat.png)
+
+<details><summary>Text completion tab (base model)</summary>
+
+![Web demo: text completion tab](docs/img/demo_completion.png)
+
+</details>
+
+Real outputs from the local demo (`python app.py`), not cherry-picked: asked for three tips, the chat model promises five and repeats itself, which is typical for its size.
+
 The models download from the Hugging Face Hub on first use (440 MB each).
 
 ```powershell
-# web demo (base model + chat tabs) at http://127.0.0.1:7860
+# web demo (chat, text completion, about) at http://127.0.0.1:7860
 $env:BASE_MODEL = "hf:prahasH10/gpt2-124m-fineweb/best.pt"
 $env:CHAT_MODEL = "hf:prahasH10/gpt2-124m-chat/best.pt"
 python app.py

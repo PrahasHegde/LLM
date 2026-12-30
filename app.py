@@ -129,12 +129,13 @@ CSS = """
 #hero .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: 12px; color: #c7d2fe; font-weight: 600; }
 #hero h1 { font-size: 34px; line-height: 1.15; margin: 8px 0 10px; font-weight: 750; color: #fff; }
 #hero p { color: #dbe1ff; font-size: 15.5px; max-width: 760px; margin: 0; }
+#hero code { background: rgba(255,255,255,.14); color: #fff; padding: 1px 6px; border-radius: 6px; }
 #hero .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 #hero .stat { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
   border-radius: 999px; padding: 7px 14px; font-size: 13px; color: #eef1ff; backdrop-filter: blur(6px); }
 #hero .stat b { color: #fff; font-weight: 700; margin-right: 4px; }
-.note { font-size: 13px; color: #64748b; margin: 4px 2px 0; }
-.dark .note { color: #94a3b8; }
+.note, .note p { font-size: 13px !important; color: #64748b !important; margin: 4px 2px 0; }
+.dark .note, .dark .note p { color: #94a3b8 !important; }
 #footer { text-align: center; font-size: 13px; color: #64748b; padding: 18px 0 6px; }
 #footer a { color: #6366f1; text-decoration: none; margin: 0 8px; }
 .about table { font-size: 14px; }
@@ -202,14 +203,14 @@ def build() -> gr.Blocks:
             with gr.Tab("Chat"):
                 gr.ChatInterface(
                     chat_fn,
-                    chatbot=gr.Chatbot(height=460, show_label=False, placeholder=CHAT_PLACEHOLDER),
-                    textbox=gr.Textbox(placeholder="Message the model...", show_label=False, scale=7),
+                    chatbot=gr.Chatbot(height=460, show_label=False, placeholder=CHAT_PLACEHOLDER, render=False),
+                    textbox=gr.Textbox(placeholder="Message the model...", show_label=False, scale=7, render=False),
                     additional_inputs=[
-                        gr.Slider(16, 400, value=120, step=1, label="Max new tokens"),
-                        gr.Slider(0.0, 1.5, value=DEFAULT_CHAT_TEMPERATURE, step=0.05, label="Temperature"),
-                        gr.Textbox(value=DEFAULT_SYSTEM, label="System prompt", lines=2),
+                        gr.Slider(16, 400, value=120, step=1, label="Max new tokens", render=False),
+                        gr.Slider(0.0, 1.5, value=DEFAULT_CHAT_TEMPERATURE, step=0.05, label="Temperature", render=False),
+                        gr.Textbox(value=DEFAULT_SYSTEM, label="System prompt", lines=2, render=False),
                     ],
-                    additional_inputs_accordion=gr.Accordion("Generation settings", open=False),
+                    additional_inputs_accordion=gr.Accordion("Generation settings", open=False, render=False),
                     examples=[[q] for q in CHAT_PROMPTS],
                 )
                 gr.Markdown("Short, direct answers come from the system prompt at a low temperature. It changes "
