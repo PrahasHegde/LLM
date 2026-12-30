@@ -171,3 +171,31 @@ def test_stop_after_steps(data_dir: Path, tmp_path: Path) -> None:
     assert (res.stop_reason, res.step) == ("stop_after_steps", 3)
     res2 = train(tiny_cfg(data_dir, tmp_path / "s", init_from="resume", stop_after_steps=4))
     assert (res2.stop_reason, res2.step) == ("stop_after_steps", 7)  # counted per session
+
+
+# --------------------------------------------------------------------------- SFT masking
+def test_fully_masked_micro_batches_do_not_give_nan(data_dir: Path, tmp_path: Path) -> None:
+    """Regression: 11.7% of real SFT windows have no trained token; a per-micro-batch mean was 0/0 = NaN."""
+    n = len(np.fromfile(data_dir / "train.bin", dtype=np.uint16))
+    mask = np.ones(n, dtype=np.uint8)
+    mask[: 32 * 4 * 6] = 0  # the first 6 micro-batches (4 x 32 tokens each) train on nothing
+    mask.tofile(data_dir / "train_mask.bin")
+    res = train(tiny_cfg(data_dir, tmp_path / "o", max_steps=6, dropout=0.0, eval_interval=100))
+    assert all(np.isfinite(r.loss) for r in res.history if not np.isnan(r.lr))
+
+
+def test_step_loss_is_token_weighted(data_dir: Path, tmp_path: Path) -> None:
+    """The step loss averages over all trained tokens of the step, not over micro-batch means."""
+    t = Trainer(tiny_cfg(data_dir, tmp_path / "o", dropout=0.0))
+    assert t.grad_accum == 2
+    g = torch.Generator().manual_seed(0)
+    x = torch.randint(0, VOCAB, (2, 4, 32), generator=g)
+    y = torch.randint(0, VOCAB, (2, 4, 32), generator=g)
+    y[0] = -100
+    y[0, 0, 0] = 7  # micro-batch 0: one trained token; micro-batch 1: 128
+    it = iter([(x[0], y[0]), (x[1], y[1])])
+    t.train_loader.next_batch = lambda: next(it)  # type: ignore[method-assign]
+    with torch.no_grad():
+        _, ref = t.raw_model(x.reshape(8, 32), y.reshape(8, 32))  # one mean over all 129 tokens
+    loss, _ = t.train_step()
+    assert loss == pytest.approx(float(ref), rel=1e-5)

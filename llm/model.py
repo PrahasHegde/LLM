@@ -322,6 +322,7 @@ class GPT(nn.Module):
         targets: torch.Tensor | None = None,
         kv_cache: KVCache | None = None,
         last_only: bool = False,
+        loss_reduction: str = "mean",
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Run the model.
 
@@ -330,6 +331,8 @@ class GPT(nn.Module):
             targets: (B, T) next-token ids; ``-100`` positions are ignored (SFT masking).
             kv_cache: if given, ``idx`` continues the cached sequence.
             last_only: return logits for the last position only (generation).
+            loss_reduction: ``"mean"`` over unmasked targets, or ``"sum"`` (0 when every target is masked:
+                the trainer divides by the token count of the whole optimizer step).
 
         Returns:
             ``(logits, loss)``; loss is None without targets.
@@ -357,7 +360,8 @@ class GPT(nn.Module):
         loss = None
         if targets is not None:
             loss = F.cross_entropy(
-                logits.float().view(-1, logits.size(-1)), targets.reshape(-1), ignore_index=-100
+                logits.float().view(-1, logits.size(-1)), targets.reshape(-1), ignore_index=-100,
+                reduction=loss_reduction,
             )
         return logits, loss
 

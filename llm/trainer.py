@@ -498,17 +498,18 @@ class Trainer:
         self.model.eval()
         loader = TokenLoader(self.val_shards, self.cfg.micro_batch_size, self.model_cfg.block_size,
                              self.rank, self.world, self.device, mask_shards=self.val_masks)
-        total = torch.zeros((), device=self.device)
+        # token-weighted like train_step: fully masked SFT batches add nothing instead of NaN
+        stats = torch.zeros(2, device=self.device)  # (summed loss, trained tokens)
         for _ in range(self.cfg.eval_iters):
             x, y = loader.next_batch()
             with self.autocast():
-                _, loss = self.model(x, y)
-            total += loss.float()
+                _, loss = self.model(x, y, loss_reduction="sum")
+            stats[0] += loss.float()
+            stats[1] += (y != -100).sum()
         if self.ddp:
-            dist.all_reduce(total)  # SUM then / world: Gloo (CPU DDP) has no AVG
-            total /= self.world
+            dist.all_reduce(stats)  # SUM: Gloo (CPU DDP) has no AVG
         self.model.train()
-        return float(total) / self.cfg.eval_iters
+        return float(stats[0] / stats[1].clamp(min=1.0))
 
     def _hellaswag_due(self) -> bool:
         """True when this step crossed a multiple of ``hellaswag_every_tokens`` (or is the last step)."""
@@ -612,16 +613,24 @@ class Trainer:
         lr = lr_at(self.step, self.max_steps, cfg.lr, cfg.warmup_steps, cfg.min_lr_ratio)
         for g in self.optimizer.param_groups:
             g["lr"] = lr
+        # Average over every trained token of the step (all micro-batches, all ranks), not a mean of
+        # per-micro-batch means: with SFT masks a micro-batch can hold few or zero trained tokens
+        # (0/0 = NaN), and a mean of means would over-weight sparse batches. Unmasked data: identical.
+        batches = [self.train_loader.next_batch() for _ in range(self.grad_accum)]
+        n_tok = sum((y != -100).sum() for _, y in batches).float()
+        if self.ddp:
+            dist.all_reduce(n_tok)
+        # DDP averages gradients over ranks, so scale by world to get sum / global token count
+        denom = n_tok.clamp(min=1.0) / self.world
         loss_acc = torch.zeros((), device=self.device)
-        for micro in range(self.grad_accum):
-            x, y = self.train_loader.next_batch()
+        for micro, (x, y) in enumerate(batches):
             last = micro == self.grad_accum - 1
             # Skip the DDP gradient all-reduce on all but the last micro-batch.
             sync = self.model.no_sync() if (self.ddp and not last) else contextlib.nullcontext()
             with sync:
                 with self.autocast():
-                    _, loss = self.model(x, y)
-                loss = loss / self.grad_accum
+                    _, loss = self.model(x, y, loss_reduction="sum")
+                loss = loss / denom
                 loss_acc += loss.detach()
                 self.scaler.scale(loss).backward()
         if self.ddp:
