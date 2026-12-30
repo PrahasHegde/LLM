@@ -67,7 +67,10 @@ code must be clean, tested, measured, cost-aware.
 - Evals DONE 2026-12-30 (laptop, $0): FineWeb-Edu val (48.4 MB): ours 1.0369 bpb / HS 0.2780 vs GPT-2 1.0311 / 0.2972
   (READ/results/tier2/). Chat base vs SFT (READ/results/tier3/): base garbage with chat template (untrained role
   embeddings); SFT = assistant format, facts mostly wrong, 6/30 'Here's a revised version'. Plots docs/img/tier2_*.png.
-  NEXT: HF model cards + Space (demo), resume bullets / LinkedIn post from real numbers.
+- PROJECT COMPLETE 2026-12-30. Model cards uploaded; prahasH10/gpt2-124m-fineweb + gpt2-124m-chat are PUBLIC
+  (datasets stay private). Space NOT deployed: HF needs PRO for Gradio on free CPU; owner chose local demo
+  (`python app.py`). Ready bundle recipe: app.py + llm/*.py + CPU torch requirements + Space YAML (gradio 6.5.1).
+  Resume bullets + LinkedIn post: READ/portfolio.md. GitHub repo private; making it public is the owner's call.
 - GitHub: private PrahasHegde/LLM (origin, main). CI green on first push 2026-12-30 (1m31s, fastbpe built in CI).
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: Tier 2.
