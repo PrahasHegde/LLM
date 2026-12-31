@@ -11,7 +11,9 @@ A GPT-style language model built end to end in PyTorch, without Hugging Face `tr
 - a configurable decoder-only transformer;
 - a training loop with exact resume and dollar limits;
 - evaluation against OpenAI's GPT-2 with the *same* code;
-- supervised fine-tuning into a chat model.
+- supervised fine-tuning into a chat model;
+- three experiments on top: a scaling law that predicts the cloud run, int8/int4 quantization, and DPO preference
+  tuning.
 
 Everything that does not need a large GPU ran on a 4 GB laptop. The one cloud session was smoke-tested, capped in
 dollars and cost **$6.41 of a $50 budget**.
@@ -22,6 +24,12 @@ dollars and cost **$6.41 of a $50 budget**.
   $5.62.
 - **Within 0.6% of OpenAI GPT-2 124M** on bits per byte on the same FineWeb-Edu validation text (1.0369 vs
   1.0311), with 11% fewer parameters. GPT-2 keeps the lead on HellaSwag (0.297 vs 0.278).
+- **Beyond the tutorials** (laptop, $0):
+  - a **scaling law** fitted on four laptop runs (5M-27M) predicted the held-out cloud run's loss **within 3.2%**;
+  - **int8/int4 quantization from scratch**: int8 is 4x smaller for +0.0002 loss. One layer type's activation
+    outliers (3,252x the median) explain why naive int8 activations cost +0.40;
+  - **DPO preference tuning**: held-out reward accuracy 0.663, above the 0.585 a length heuristic reaches. It also
+    made replies 33% longer, a measured case of DPO's length bias.
 - **Chat model by SFT in 6 minutes** ($0.16). It learned the assistant format; at this size it did not learn
   reliable facts. Both are shown below with real outputs.
 - **Controlled ablation** (6 variants x 2 seeds): the GPT-2 block recipe is worse than RoPE + RMSNorm + SwiGLU by
@@ -30,12 +38,14 @@ dollars and cost **$6.41 of a $50 budget**.
   - the Rust tokenizer is 23.7x faster than the uncached Python reference;
   - interrupted-and-resumed training is bit-exact;
   - 9 bugs were caught on the laptop before they could cost GPU time;
-  - 121 tests run in CI.
+  - 134 tests run in CI.
 
 ## Contents
 
 [Results](#results) · [Tier 2: pretraining](#tier-2-pretraining-analysis) · [Tier 3: chat fine-tuning](#tier-3-chat-fine-tuning-analysis) ·
-[Ablations](#ablations) · [Tier 1](#tier-1-the-pipeline-on-a-laptop) · [Efficiency and cost](#efficiency-and-cost) ·
+[Scaling laws](#scaling-laws-predicting-the-cloud-run-from-the-laptop) ·
+[DPO](#preference-tuning-dpo-it-worked-and-it-found-the-length-bias) ·
+[Quantization](#quantization-int8-and-int4-from-scratch-and-why-int8-activations-break) · [Ablations](#ablations) · [Tier 1](#tier-1-the-pipeline-on-a-laptop) · [Efficiency and cost](#efficiency-and-cost) ·
 [Engineering](#engineering) · [Architecture](#architecture) · [Try it](#try-it) · [Reproduce](#reproduce) ·
 [Layout](#repository-layout) · [What I learned](#what-i-learned) · [Limitations](#limitations-and-next-steps)
 
@@ -128,6 +138,94 @@ Supervised fine-tuning of the Tier 2 model on 49,972 conversations from smol-smo
   tasks in the SFT set.
 - At 110M parameters and 2.5B pretraining tokens this is expected: SFT teaches behaviour, not knowledge.
 
+## Scaling laws: predicting the cloud run from the laptop
+
+Can four small runs on a 4 GB laptop GPU predict what the $5.62 cloud run would reach? Four sizes (5M to 27M
+parameters) were trained with the Tier 2 recipe, changing only the size: same data, tokenizer and context, and the
+same 22.6 tokens per parameter. Power laws were fitted to the four laptop points only. The Tier 2 run was held out
+and predicted: 6x more non-embedding parameters and 16x more compute than the largest fitted run. 4.95 GPU-hours
+in WSL with `torch.compile`, $0 ([full report](READ/results/scaling.md)).
+
+![Scaling](docs/img/scaling.png)
+
+| run | layers x width | params (non-embedding) | tokens | val loss | bits/byte | HellaSwag |
+|---|---|---|---|---|---|---|
+| s1 | 4 x 128 | 5.0M (0.85M) | 114M | 4.896 | 1.533 | 0.242 |
+| s2 | 6 x 192 | 8.9M (2.66M) | 202M | 4.282 | 1.340 | 0.254 |
+| s3 | 8 x 256 | 14.8M (6.43M) | 335M | 4.016 | 1.257 | 0.254 |
+| s4 | 8 x 384 | 26.7M (14.16M) | 605M | 3.743 | 1.172 | 0.257 |
+| **Tier 2, held out** | 12 x 768 | 110.1M (84.95M) | 2,490M | **3.313** | 1.037 | 0.278 |
+
+| law (fitted on s1-s4) | predicted Tier 2 loss | error |
+|---|---|---|
+| L = E + A N^-alpha (non-embedding params) | 3.418 | **+3.2%** |
+| L = A N^-alpha | 3.143 | -5.1% |
+| L = E + A C^-alpha (training FLOPs) | 3.481 | +5.1% |
+| L = A C^-alpha | 2.970 | -10.3% |
+
+- **The best law predicted the cloud run within 3.2%** from $0 of laptop compute. Before paying for a run, this
+  is the check that says whether its result is plausible.
+- **The two forms bracket the truth.** The pure power laws are too optimistic (they assume no floor), and the
+  saturating ones too pessimistic. Their fitted floors E (2.99 and 3.35) are not credible: 3.35 is above the loss
+  Tier 2 actually reached. Four points over a 17x range of N cannot pin the floor down.
+- **Non-embedding parameters are the right x.** At this vocabulary, the embedding is 83% of s1's parameters and
+  23% of Tier 2's. Counting it would bend the curve (Kaplan et al. 2020 use non-embedding N for this reason).
+- **Loss moves before HellaSwag does.** Loss falls by 1.15 nats from s1 to s4, while HellaSwag stays within 0.01 of
+  chance (0.25). Only the 110M model is clearly above it.
+- **Caveats:** one seed per size; learning rate scaled with width by a rule of thumb, not tuned per size.
+
+## Preference tuning (DPO): it worked, and it found the length bias
+
+[DPO](READ/results/dpo/report.md) on the chat model with 16,000 UltraFeedback preference pairs, 500 steps on the
+laptop GPU (0.71 h, $0). The reference model's log-probs were cached once, so only one 124M model had to fit in 4 GB.
+The learning rate (5e-6) was picked by two 150-step pilots.
+
+![DPO](docs/img/dpo.png)
+
+- **The objective worked:** on 1,000 held-out pairs the DPO loss fell from 0.693 to 0.611. The model's implicit
+  reward ranks the human-preferred reply first in 66.3% of pairs.
+- **It learned more than length,** but length is in there. The chosen reply is longer in 58.5% of held-out pairs,
+  so "pick the longer one" scores 0.585, below DPO's 0.663.
+- **Behaviour got worse.** Replies got longer (186 to 247 tokens on the 30 chat prompts). The share that end on
+  their own fell from 57% to 17%, and the share that loop rose from 67% to 97%. UltraFeedback's chosen replies are
+  20% longer than the rejected ones, and a 110M model has little else to learn from them. Asked to translate "good
+  morning", the SFT model gives a short wrong answer; the DPO model gives a 256-token list of wrong steps.
+- **What would fix it** (not run): a length-normalised objective (SimPO, R-DPO), length-matched pairs, or a larger
+  beta. The DPO model is therefore not used in the demo.
+
+## Quantization: int8 and int4 from scratch, and why int8 activations break
+
+Post-training quantization of the Tier 2 model, written from scratch in [llm/quantize.py](llm/quantize.py):
+symmetric absmax weights, int8 with one scale per output channel, and int4 with one scale per group of weights,
+two values packed per byte. The tied embedding and output head are quantized once. For comparison, PyTorch's
+`torch.ao` dynamic quantization quantizes activations as well. Everything ran on the laptop CPU
+([full report](READ/results/quantization/report.md)).
+
+| variant | size | val loss (delta) | top-1 same as fp32 | HellaSwag* | decode tok/s |
+|---|---|---|---|---|---|
+| fp32 | 441 MB | 3.2799 | 100% | 0.339 | 34.2 |
+| **ours, int8 weights** (per channel) | **110 MB (3.99x)** | **+0.0002** | 98.9% | 0.338 | 13.1 |
+| ours, int4 weights, group 64 | 59 MB (7.5x) | +0.044 | 85.8% | 0.331 | 5.6 |
+| ours, int4 weights, group 128 | 57 MB (7.7x) | +0.054 | 84.8% | 0.337 | 5.7 |
+| torch dynamic int8 (weights + activations) | 211 MB | **+0.403** | 65.2% | 0.339 | **70.4** |
+| torch dynamic int8, `mlp.c_proj` kept fp32 | 268 MB | +0.008 | 93.9% | 0.337 | 64.0 |
+
+\* First 1,000 HellaSwag examples, an easier subset than the full set (fp32: 0.339 vs 0.278 on all 10,042); the
+differences between rows are within noise (about +-0.015). Val loss on 250k FineWeb-Edu tokens; CPU speed with 8
+threads, batch 1, 200 greedy tokens with the KV cache.
+
+- **int8 weights are free:** 4x smaller, +0.0002 loss, the same next token 98.9% of the time.
+- **int4 costs about 0.05 nats** at 7.5x smaller. Smaller groups help (group 64 beats group 128) because each scale
+  has to cover a smaller range.
+- **Activations are the hard part.** Quantizing one layer type at a time locates the damage: `mlp.c_proj` alone
+  costs +0.403; the other three cost +0.001 to +0.002 each. Its input, the SwiGLU output, has outliers up to 3,252x
+  its median magnitude, and a single int8 scale per tensor cannot cover that range. Keeping those 12 layers in fp32
+  recovers almost all the quality (+0.008) and keeps 1.9x of the speed-up. This is the problem LLM.int8() and
+  SmoothQuant were designed for.
+- **Smaller is not faster by itself.** Our weight-only kernels dequantize in Python on every call, so on CPU they
+  are 2.6x slower than fp32. The speed comes from integer matmul kernels (fbgemm in `torch.ao`, 2.1x faster). Our
+  version saves memory and disk; making it fast needs a fused dequantize-and-multiply kernel.
+
 ## Ablations
 
 Six variants of a 10.2M-parameter model, each one change away from a modern baseline (RoPE, RMSNorm, SwiGLU, full
@@ -176,6 +274,8 @@ before any money was spent.
 | Tier 1, laptop, eager (Windows) | 55.7k | ~36%* | 2.25 GB | 1.66 | 0 |
 | Tier 1 model, laptop, `torch.compile` (WSL2) | 112.4k (1.93x) | ~72%* | 1.56 GB | (benchmark) | 0 |
 | Ablation model (10.2M), laptop, compiled | 121-128k | ~57%* | 1.31 GB | 7.7 (12 runs, 3.1B tokens) | 0 |
+| Scaling sweep (5M-27M), laptop, compiled | 205k-55k | - | 2.1-3.2 GB | 4.95 (4 runs, 1.26B tokens) | 0 |
+| DPO (124M), laptop, eager (Windows) | - | - | ~3.9 GB (nvidia-smi) | 0.71 + pilots 0.93 | 0 |
 | Tier 2 config on the laptop (measured, not run) | 9.4k | - | 4.48 GB (over the 4 GB card) | would be ~74 | - |
 | **Tier 2**, A100 80 GB SXM4, compiled | 217k | 54% | 21.3 GB | 3.27 | 5.62 |
 | **Tier 3**, same A100, compiled | 208k | 52% | 11.7 GB | 0.094 | 0.16 |
@@ -253,12 +353,15 @@ the saving until sequences get long.
 3. a dollar cap inside the trainer;
 4. `brev stop` / `brev delete` printed on every exit.
 
-**Tests:** 121 pytest tests, run in GitHub Actions CI. They cover:
+**Tests:** 134 pytest tests, run in GitHub Actions CI. They cover:
 - tokenizer round trip, and Rust == Python;
 - every model variant, causality, KV cache == full recompute, weight tying, overfitting one batch;
 - SFT loss masking, including fully masked batches;
 - loader resume, and trainer resume, SIGTERM and budget stops;
-- evaluation.
+- evaluation;
+- scaling-law fits (they recover known parameters), quantization (int4 packing round trip, error at most half a
+  step, a quantized model with KV cache), and DPO (reply-only masks, the loss is log 2 at the start, a toy run
+  learns the preference).
 
 ## Architecture
 
@@ -326,7 +429,7 @@ small, so expect fluent text with frequent factual errors.
 ```bash
 pip install -e . && pip install -r requirements.txt     # install the CUDA build of torch first
 maturin develop --release -m fastbpe/Cargo.toml          # optional Rust encoder (needs a Rust toolchain)
-python -m pytest                                         # 121 tests
+python -m pytest                                         # 134 tests
 
 # Tier 1 (laptop)
 python scripts/prepare_data.py --dataset tinystories --out data/tinystories
@@ -344,16 +447,24 @@ bash cloud/preflight.sh                                  # the whole cloud path 
 bash cloud/setup.sh && bash cloud/run_tier2.sh           # on the instance; then run_tier3.sh
 python scripts/evaluate.py --model gpt2 --model hf:<user>/gpt2-124m-fineweb/best.pt --data_dir data/fineweb \
     --prompts web --out_dir READ/results/tier2
+
+# extensions (laptop)
+python scripts/scaling.py -- --compile true              # 4 sizes, fits, held-out Tier 2 prediction (~5 h, WSL2)
+python scripts/plot_logs.py scaling checkpoints/scaling --out docs/img/scaling.png
+python scripts/quantize_eval.py                          # int8 / int4 / torch.ao: quality, outliers, CPU speed
+python scripts/prepare_dpo.py                            # UltraFeedback -> data/dpo
+python scripts/train_dpo.py --max_pairs 16000 --lr 5e-6 --micro_pairs 1   # 0.7 h on a 4 GB GPU
+python scripts/eval_dpo.py                               # SFT vs DPO replies and behaviour metrics
 ```
 
 ## Repository layout
 
 | path | contents |
 |---|---|
-| `llm/` | `bpe.py` tokenizer, `fast.py` Rust bridge, `model.py`, `data.py` loader, `sft_data.py` chat template + mask, `trainer.py`, `evaluate.py`, `inference.py` |
+| `llm/` | `bpe.py` tokenizer, `fast.py` Rust bridge, `model.py`, `data.py` loader, `sft_data.py` chat template + mask, `trainer.py`, `evaluate.py`, `inference.py`, `quantize.py`, `dpo.py` |
 | `fastbpe/` | Rust/PyO3 parallel encoder |
-| `scripts/` | `prepare_*`, `train.py`, `evaluate.py`, `sample.py`, `chat.py`, `ablate.py`, `plot_logs.py`, `bench_tokenizer.py`, `check_shards.py` |
-| `cloud/` | `setup.sh`, `preflight.sh`, `run_tier2.sh`, `run_tier3.sh`, `run_ablations_wsl.sh` |
+| `scripts/` | `prepare_*`, `train.py`, `evaluate.py`, `sample.py`, `chat.py`, `ablate.py`, `scaling.py`, `quantize_eval.py`, `train_dpo.py`, `eval_dpo.py`, `plot_logs.py`, `bench_tokenizer.py`, `check_shards.py` |
+| `cloud/` | `setup.sh`, `preflight.sh`, `run_tier2.sh`, `run_tier3.sh`, `run_ablations_wsl.sh`, `run_scaling_wsl.sh` |
 | `app.py` | Gradio demo (base model + chat tabs) |
 | `tests/` | pytest, one file per module |
 | `READ/` | [developer guide](READ/developer_guide.md), [results](READ/results/), [runbook](READ/RUNBOOK.md), [cost ledger](READ/COSTS.md), [spec](READ/SPEC.md), [model cards](READ/model_cards/) |
@@ -374,6 +485,13 @@ python scripts/evaluate.py --model gpt2 --model hf:<user>/gpt2-124m-fineweb/best
   outputs drift after a few hundred tokens.
 - **SFT teaches behaviour, not knowledge.** Most of the SFT loss drop came in the first 100 steps. The chat model
   adopted the format and kept the base model's factual weaknesses.
+- **Cheap experiments can predict expensive ones.** Four laptop runs predicted the cloud run's loss within 3.2%,
+  but only with the right x-axis (non-embedding parameters), and the fitted floor was not trustworthy.
+- **An optimizer finds the easiest signal in the data.** DPO improved the preference metric it was trained on and
+  made the model worse to talk to, because longer replies were the easiest thing to learn from the preference
+  data.
+- **Find where quantization breaks.** Measuring one layer type at a time turned "int8 is bad" (+0.40) into a
+  fix: one layer type's activation outliers, so keep those layers in fp32 (+0.008).
 
 ## Limitations and next steps
 
@@ -381,11 +499,13 @@ python scripts/evaluate.py --model gpt2 --model hf:<user>/gpt2-124m-fineweb/best
 - **Evaluation:** HellaSwag and bits per byte are the only quantitative metrics. The chat model is judged on 30
   prompts by inspection.
 - **Ablation statistics:** 2 seeds per variant, so small effects (GELU's +0.012) are uncertain.
-- **SFT packing:** conversations are packed into windows without per-conversation attention masks. There is no
-  preference tuning (DPO/RLHF).
+- **SFT packing:** conversations are packed into windows without per-conversation attention masks.
+- **DPO:** one run, without length control, on 16k of the 47k pairs. It increased verbosity, so the demo keeps the
+  SFT model.
+- **Scaling study:** one seed per size, 4 sizes, LR scaled by a rule of thumb.
 - **Demo:** local only. Hosting a Gradio app on a free Hugging Face Space now requires a paid plan.
-- **Next steps:** a longer pretraining run (HellaSwag was still rising), DPO on preference pairs, and CUDA graphs
-  for small-model decoding.
+- **Next steps:** a longer pretraining run (HellaSwag was still rising), length-controlled preference tuning
+  (SimPO / R-DPO), a fused int8 dequantize-matmul kernel, and CUDA graphs for small-model decoding.
 
 ## License
 

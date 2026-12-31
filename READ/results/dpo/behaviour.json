@@ -1,0 +1,38 @@
+{
+  "sft": {
+    "tier3_chat": {
+      "n": 30,
+      "mean_tokens": 185.96666666666667,
+      "ended": 0.5666666666666667,
+      "looping": 0.6666666666666666,
+      "distinct4": 0.8592250831011726,
+      "revised": 0.0
+    },
+    "ultrafeedback_heldout": {
+      "n": 100,
+      "mean_tokens": 209.81,
+      "ended": 0.39,
+      "looping": 0.82,
+      "distinct4": 0.7378944524649768,
+      "revised": 0.11
+    }
+  },
+  "dpo": {
+    "tier3_chat": {
+      "n": 30,
+      "mean_tokens": 247.4,
+      "ended": 0.16666666666666666,
+      "looping": 0.9666666666666667,
+      "distinct4": 0.8068228341974595,
+      "revised": 0.0
+    },
+    "ultrafeedback_heldout": {
+      "n": 100,
+      "mean_tokens": 240.0,
+      "ended": 0.15,
+      "looping": 0.89,
+      "distinct4": 0.7738226423488547,
+      "revised": 0.09
+    }
+  }
+}

@@ -11,8 +11,8 @@ everything · A12 limitations and next steps · A13 concepts at a glance
 
 **Part B, the concepts:** 1 LLM end to end · 2 BPE · 3 embeddings and the residual stream · 4 attention, GQA,
 FlashAttention · 5 positions: learned vs RoPE · 6 normalization · 7 MLPs · 8 initialization · 9 loss, perplexity,
-HellaSwag · 10 optimization · 11 memory budgeting · 12 mixed precision, compile, MFU · 13 DDP · 14 scaling laws ·
-15 SFT · 16 sampling and the KV cache · 17 fair ablations · 18 cloud workflow · 19 debugging · 20 code tour ·
+HellaSwag · 10 optimization · 11 memory budgeting · 12 mixed precision, compile, MFU · 13 DDP · 14 scaling laws
+(+ the measured study) · 15 SFT and DPO · 16 sampling, the KV cache and quantization · 17 fair ablations · 18 cloud workflow · 19 debugging · 20 code tour ·
 21 interview Q&A · 22 glossary
 
 ---
@@ -63,6 +63,9 @@ Each stage was built, tested and committed before the next one started, over two
 | Ablations | 12 runs x 262M tokens, `torch.compile` in WSL2 | GPT-2 recipe +0.035 val loss vs modern baseline |
 | Tier 2 | 2.5B tokens on an A100 80 GB, 3.27 h | val 3.29, HellaSwag 0.2785 |
 | Tier 3 | SFT, 65.5M tokens, 0.094 h | val 2.82 -> 1.873 on held-out chats |
+| Scaling (2026-12-31) | `scripts/scaling.py`: 4 sizes on the laptop, power-law fits, Tier 2 held out | Tier 2 loss predicted within 3.2% |
+| Quantization | `llm/quantize.py`: int8 / int4 weights from scratch, outlier analysis, vs `torch.ao` | int8 4x smaller, +0.0002 loss |
+| DPO | `llm/dpo.py`, `scripts/train_dpo.py`: preference tuning of the chat model on UltraFeedback | held-out reward accuracy 0.663; replies 33% longer |
 
 ## A3. System architecture
 
@@ -170,6 +173,16 @@ answers on 30 fixed prompts, base vs SFT: [results/tier3/report.md](results/tier
 
 ![Tier 2 HellaSwag](../docs/img/tier2_hellaswag.png)
 
+**Extensions** (laptop, $0; details in sections 14, 15 and 16):
+- **Scaling law:** fitted on 4 laptop runs (5M-27M parameters), `L = E + A N^-alpha` predicted Tier 2's full val
+  loss as 3.418 against 3.313 measured (+3.2%). The other three fits were off by -10.3% to +5.1%.
+  ![Scaling](../docs/img/scaling.png)
+- **Quantization:** int8 weights 110 MB (from 441) for +0.0002 loss; int4 57-59 MB for +0.04-0.05; naive int8
+  activations +0.40, fixed to +0.008 by keeping `mlp.c_proj` in fp32.
+- **DPO:** held-out reward accuracy 0.663 (loss 0.693 -> 0.611), but replies 186 -> 247 tokens and 57% -> 17%
+  ending on their own: the model learned the length bias of the preference data.
+  ![DPO](../docs/img/dpo.png)
+
 ## A7. Cost
 
 | item | where | time | $ |
@@ -234,10 +247,13 @@ llm/                 importable library
   evaluate.py        val loss / bits per byte, HellaSwag, model loading (ours, hf:, GPT-2), report tables
   eval_prompts.py    fixed prompt sets for samples and chat
   inference.py       streaming generation (UTF-8 safe), chat formatting, history trimming
+  quantize.py        int8 / int4 (grouped, packed) weight quantization, QuantLinear, QuantEmbedding
+  dpo.py             preference pairs (reply-only masks), sequence log-probs, DPO loss and metrics
 fastbpe/             Rust + PyO3 encoder (rayon threads, per-thread piece cache)
-scripts/             CLIs: prepare_*, train, evaluate, sample, chat, ablate, plot_logs, bench_tokenizer, check_shards
+scripts/             CLIs: prepare_*, train, evaluate, sample, chat, ablate, scaling, quantize_eval, train_dpo,
+                     eval_dpo, plot_logs, bench_tokenizer, check_shards
 cloud/               setup.sh, preflight.sh, run_tier2.sh, run_tier3.sh, run_ablations_wsl.sh, requirements
-tests/               pytest, one file per module (121 tests)
+tests/               pytest, one file per module (134 tests)
 app.py               Gradio demo (base model + chat tabs)
 READ/                this guide, results reports, runbook, spec, cost ledger
 docs/img/            plots
@@ -247,7 +263,7 @@ docs/img/            plots
 
 ```bash
 pip install -e . && maturin develop --release -m fastbpe/Cargo.toml   # install + Rust encoder
-python -m pytest                                                        # 121 tests, ~20 s
+python -m pytest                                                        # 134 tests, ~20 s
 python scripts/prepare_data.py ...                                      # TinyStories -> shards
 python scripts/train.py --preset laptop_small                           # Tier 1 on a laptop GPU
 python scripts/evaluate.py --model checkpoints/laptop_small/best.pt --data_dir data/tinystories \
@@ -257,6 +273,10 @@ bash cloud/preflight.sh                                                 # Tier 2
 bash cloud/setup.sh && bash cloud/run_tier2.sh                          # on the cloud GPU (see RUNBOOK.md)
 python scripts/chat.py --model hf:<user>/gpt2-124m-chat/best.pt         # chat in the terminal
 python app.py                                                           # Gradio demo
+python scripts/scaling.py -- --compile true                             # scaling sweep + fits (WSL2, ~5 h)
+python scripts/quantize_eval.py                                         # quantization quality, outliers, speed
+python scripts/prepare_dpo.py && python scripts/train_dpo.py --max_pairs 16000 --lr 5e-6 --micro_pairs 1
+python scripts/eval_dpo.py                                              # SFT vs DPO replies
 ```
 
 The cloud procedure, step by step with every safety check, is in [RUNBOOK.md](RUNBOOK.md).
@@ -267,9 +287,12 @@ The cloud procedure, step by step with every safety check, is in [RUNBOOK.md](RU
   model follows the format far better than it gets facts right.
 - **Seeds:** the ablations use 2 seeds; small differences (like GELU's +0.012) have wide uncertainty.
 - **SFT packing:** conversations are packed into windows without per-conversation attention masks.
-- **No preference tuning:** no RLHF/DPO step after SFT.
-- **Next:** longer training (HellaSwag was still rising by ~0.002 per 250M tokens at the end), DPO on preference
-  pairs, CUDA graphs for small-model decoding, a public demo Space.
+- **DPO without length control:** it raised preference accuracy and made replies longer and loopier; one run, 16k
+  pairs.
+- **Scaling study:** 4 sizes, one seed each, so the floor E is not identifiable.
+- **Quantization speed:** the from-scratch int8/int4 path has no fused kernel, so it saves memory, not time.
+- **Next:** longer training (HellaSwag was still rising by ~0.002 per 250M tokens at the end), SimPO / R-DPO with
+  length control, a fused dequantize-matmul kernel, CUDA graphs for small-model decoding, a public demo Space.
 
 ## A13. Concepts at a glance
 
@@ -301,6 +324,9 @@ Where each idea in Part B lives in the code:
 | KV cache | store past keys/values, feed one token per step | `llm/model.py: KVCache` |
 | sampling | temperature, top-k, top-p | `llm/model.py: sample_next` |
 | streaming decode | emit text only when the UTF-8 bytes are complete | `llm/inference.py: stream_text` |
+| scaling-law fit | `L = E + A x^-alpha`, grid over E + log-linear fit | `scripts/scaling.py: fit_saturating` |
+| absmax quantization | `q = round(w / scale)`, per channel or per group, int4 packed | `llm/quantize.py: quantize_tensor` |
+| DPO | classification loss on implicit rewards `beta log(pi/ref)` | `llm/dpo.py: dpo_loss` |
 
 ---
 
@@ -554,7 +580,38 @@ all-reduce after backward, so all copies stay identical.
 - **Small models in this repo:** Tier 1 13.8M on 328M tokens (24 tokens/param), ablations 10.2M on 262M tokens
   (26 tokens/param): all at or past the compute-optimal ratio.
 
-## 15. Supervised fine-tuning: templates, masking, limits
+**Measured here: a scaling law that predicted the cloud run** ([results/scaling.md](results/scaling.md),
+`scripts/scaling.py`). Four sizes trained on the laptop GPU with the Tier 2 recipe, changing only the size:
+
+| run | shape | non-embedding N | tokens (22.6/param) | full val loss | HellaSwag |
+|---|---|---|---|---|---|
+| s1 | 4 x 128 | 0.85M | 114M | 4.896 | 0.242 |
+| s2 | 6 x 192 | 2.66M | 202M | 4.282 | 0.254 |
+| s3 | 8 x 256 | 6.43M | 335M | 4.016 | 0.254 |
+| s4 | 8 x 384 | 14.16M | 605M | 3.743 | 0.257 |
+| Tier 2 (held out) | 12 x 768 | 84.95M | 2,490M | 3.313 | 0.278 |
+
+- **Fits** (`fit_power`, `fit_saturating`): `L = A x^-alpha` by least squares on `log L` vs `log x`, and
+  `L = E + A x^-alpha` by scanning E on a grid and solving the log-linear fit for each E (lowest squared error
+  wins). x is non-embedding parameters N or training FLOPs C (`flops_per_token x tokens`, the attention term
+  included).
+- **Held-out prediction of Tier 2:** `E + A N^-alpha` 3.418 (+3.2%), `A N^-alpha` 3.143 (-5.1%),
+  `E + A C^-alpha` 3.481 (+5.1%), `A C^-alpha` 2.970 (-10.3%). That is an extrapolation of 6x in N and 16x in C
+  beyond the largest fitted run.
+- **Why non-embedding N:** with a 32k vocabulary the embedding is 83% of s1's parameters but 23% of Tier 2's.
+  Embedding parameters add little compute per token and little loss, so counting them bends the curve (Kaplan et
+  al. 2020).
+- **What the fits cannot do:** pin down the irreducible loss E. The two saturating fits give 2.99 and 3.35, and
+  3.35 is above what Tier 2 reached. Four points over a 17x range of N carry little information about the
+  asymptote. The pure power law (no floor) and the saturating law bracket the truth.
+- **Recipe kept fixed across sizes:** batch 65,536 tokens; LR `min(3e-3, 6e-4 x 768 / d)` (wider models get
+  smaller steps); warmup `max(50, steps/20)`; cosine to 10%; head size 64; micro-batch 8 so that every size fits
+  in 4 GB without spilling to system memory (micro-batch 16 spilled at 4.2-5.0 GB and ran 3-4x slower).
+- **Engineering lessons:** every evaluation runs in its own subprocess, because a parent process holding CUDA
+  memory from one evaluation crashed the next training run in WSL ("CUDA unknown error"). Heavy jobs run one at a
+  time: with 15 GB of RAM, a CPU job running alongside crashed the WSL GPU job a second time.
+
+## 15. Supervised fine-tuning: templates, masking, limits; then DPO
 
 - **Template:** `<|endoftext|><|user|>{user}<|end|><|assistant|>{reply}<|end|><|user|>...`; a system message is
   prepended to the first user turn. At inference the prompt ends with `<|assistant|>` and generation stops at `<|end|>`.
@@ -577,7 +634,31 @@ all-reduce after backward, so all copies stay identical.
 - **Limits:** SFT teaches format and style, not knowledge. A 110M model will follow the chat format and produce
   fluent replies, but facts and reasoning stay weak.
 
-## 16. Sampling and the KV cache
+**After SFT: preference tuning with DPO** ([results/dpo/report.md](results/dpo/report.md), `llm/dpo.py`).
+- **Idea:** RLHF fits a reward model, then maximizes reward with a KL penalty to a reference model. That
+  KL-constrained problem has a closed-form optimal policy, `pi*(y|x) ~ ref(y|x) exp(r(x,y)/beta)`. Solving it for r gives
+  the *implicit reward* `r = beta log(pi/ref)` (plus a term that cancels in pairs). Putting that into the
+  Bradley-Terry preference model gives a plain classification loss on (chosen, rejected) pairs:
+  `-log sigmoid(beta [(log pi_c - log ref_c) - (log pi_r - log ref_r)])`. There is no reward model, no sampling
+  and no RL loop.
+- **Sequence log-prob:** the sum of the token log-probs of the reply only (`sequence_logps`; prompt tokens get target
+  -100). At step 0 the policy equals the reference, so every pair has loss `log 2 = 0.693` (a unit test checks it).
+- **Memory trick:** the reference model is frozen, so its log-probs for every pair are computed once and saved
+  (`ref_train.npy`). Training then holds only the policy: 124M params + AdamW in 4 GB.
+- **Data:** UltraFeedback binarized; ties dropped (7,387), pairs over 1024 tokens dropped (6,312); 47,436 train
+  pairs, rendered with the same chat template as SFT. Chosen and rejected replies of a pair sit side by side in
+  one batch.
+- **Run:** lr 5e-6, chosen over 1e-6 by two 150-step pilots (held-out loss 0.6475 vs 0.6566); beta 0.1;
+  16,000 pairs, 500 steps x 32 pairs; 0.71 h on the laptop GPU; micro-batch 1 pair was faster than 2 (less padding).
+- **Result:** held-out loss 0.693 -> 0.611 and reward accuracy 0.663, against 0.585 for "the longer reply wins".
+  Both implicit rewards fall (chosen -0.13, rejected -0.49): DPO pushes the pair apart and does not have to
+  raise the chosen reply.
+- **The catch, measured:** replies got longer (186 -> 247 tokens), ended on their own less often (57% -> 17%) and
+  looped more (67% -> 97%). UltraFeedback's chosen replies are 20% longer than the rejected ones, and a 110M model
+  can copy length far more easily than quality. This is DPO's known length exploitation; SimPO and R-DPO
+  normalise or penalise length for this reason.
+
+## 16. Sampling, the KV cache and quantization
 
 - **Greedy** (`temperature = 0`): argmax. Deterministic, repetitive.
 - **Temperature:** divide logits by `t`; `t < 1` sharpens, `t > 1` flattens.
@@ -591,6 +672,31 @@ all-reduce after backward, so all copies stay identical.
   480; GPT-2 124M on the laptop GPU 1.7x at 512 tokens, 3.1x at 1000. The small model on the GPU shows ~1x: a decode
   step is ~500 small PyTorch ops at ~13 us of CPU dispatch each (~6.7 ms per token, profiled), which hides the
   compute saved. CUDA graphs or `torch.compile(mode="reduce-overhead")` would remove that overhead.
+
+**Quantization** ([results/quantization/report.md](results/quantization/report.md), `llm/quantize.py`).
+- **Symmetric absmax:** `scale = max|w| / (2^(b-1) - 1)`, `q = round(w / scale)` clamped to the signed range,
+  `w ~ q x scale`. The rounding error is at most half a step, `scale / 2` (a unit test checks it).
+- **Granularity:** int8 uses one scale per output channel (row of the weight). int4 has only 15 levels, so it uses
+  one scale per *group* of 64 or 128 input weights; a small group means a small range per scale and less error, at
+  the cost of more scales to store. int4 values are packed two per byte (`pack_int4`).
+- **Weight-only vs weights + activations:** ours stores int8/int4 weights and dequantizes to the compute dtype
+  inside `QuantLinear.forward`, so the matmul itself is float. `torch.ao` dynamic quantization also quantizes the
+  *input* of each Linear on the fly (one scale per tensor) and runs integer matmuls (fbgemm). That is faster, but it
+  is exposed to activation outliers.
+- **Tied embedding:** `QuantEmbedding` reads the int8 rows of the quantized output head, so the shared matrix is
+  stored once, as in fp32.
+- **Measured** (CPU, 250k val tokens): int8 3.99x smaller, +0.0002 loss, 98.9% same top-1; int4 g64 7.5x, +0.044;
+  int4 g128 7.7x, +0.054; torch dynamic int8 +0.403 but 2.1x faster decode; with `mlp.c_proj` kept fp32, +0.008
+  and 1.9x faster.
+- **Outliers, found by elimination:** quantizing one layer type at a time: `attn.c_attn` +0.0020, `attn.c_proj`
+  +0.0012, `mlp.c_fc` +0.0024, `mlp.c_proj` **+0.4033**. Its input is the SwiGLU product `silu(gate) x up`, and its
+  max/median magnitude reaches 3,252 (layer 5); the other inputs stay at or below 145 (most near 20). With one scale per tensor, int8
+  then rounds nearly every typical value to 0 or +-1. Fixes in the literature: keep outlier features in high
+  precision (LLM.int8()), or move the range from activations into weights (SmoothQuant). Here, keeping those 12
+  layers in fp32 was enough.
+- **Why ours is slower on CPU** (13.1 vs 34.2 decode tok/s): dequantizing the whole weight in PyTorch on every call
+  adds work and memory traffic; the saving only shows with a fused kernel that dequantizes inside the matmul. Batch-1
+  decode is memory-bound, so on a GPU such a kernel reads 4-8x fewer bytes per token.
 
 ## 17. Fair ablations
 
@@ -745,6 +851,33 @@ instance time, $6.41 in total (Brev console).
     from data or architecture effects.
 40. **Why was MFU higher than planned?** The plan assumed 40%; one GPU (no communication), `torch.compile`,
     FlashAttention via SDPA, bf16 and a large micro-batch (32 x 1024) gave 54%.
+41. **How would you check a big training run is on track before paying for it?** Fit a scaling law on cheap small
+    runs with the same recipe and predict it. Here four laptop runs (5M-27M) predicted the 110M cloud run's loss
+    as 3.418 vs 3.313 measured (+3.2%), with `L = E + A N^-alpha` on non-embedding parameters.
+42. **Why non-embedding parameters in a scaling law?** Embedding parameters are a lookup: little compute per token and
+    little effect on loss. With a 32k vocabulary they are 83% of a 5M model but 23% of a 110M model, so counting them
+    distorts the trend between sizes.
+43. **Your scaling fit says the irreducible loss is 3.35, but the model reached 3.31. What went wrong?** Nothing in
+    the code: four points over a 17x range of N cannot identify the asymptote. The pure power law undershoots, the
+    saturating law overshoots; use both as a bracket, and do not report E as a property of the data.
+44. **Why is int8 weight quantization nearly free but int8 activation quantization not?** Weights are static and
+    well spread, so a scale per output channel fits them (+0.0002 loss). Activations are quantized on the fly with
+    one scale per tensor, and the SwiGLU output that feeds `mlp.c_proj` has outliers 3,252x its median, so most
+    values round to 0. Quantizing that one layer type alone costs +0.403 (on 102k tokens), as much as all
+    layers together; keeping it in fp32 leaves +0.008.
+45. **Your int8 model is 4x smaller but slower. Why?** Weight-only quantization without a fused kernel dequantizes the
+    whole matrix before a float matmul. The gain needs a kernel that dequantizes in registers (memory-bound decode
+    then reads 4x fewer bytes) or integer matmuls (`torch.ao`: 2.1x faster on CPU).
+46. **Explain DPO in two sentences.** The KL-regularized RLHF objective has a closed-form optimum, so the reward can be
+    written as `beta log(pi/ref)`; plugging that into the Bradley-Terry model turns preference learning into binary
+    classification on (chosen, rejected) pairs. No reward model, no sampling, no PPO.
+47. **How did you fit DPO on a 4 GB GPU?** The reference model is frozen, so its log-probs for every pair were
+    computed once and cached; training holds only the policy. Micro-batches of one pair (chosen + rejected), 32
+    pairs per optimizer step by accumulation.
+48. **DPO improved your metric. Was the model better?** No: reward accuracy rose to 0.663 (vs 0.585 for "pick the
+    longer reply"), but replies grew 33%, and the share ending on their own fell from 57% to 17%. The preference data's
+    chosen replies are 20% longer. Always look at behaviour, not only at the training objective; length-normalized
+    variants (SimPO, R-DPO) target this failure.
 
 ## 22. Glossary
 
@@ -757,9 +890,12 @@ instance time, $6.41 in total (Brev console).
 - **Causal mask:** prevents a position from attending to later positions.
 - **Chinchilla:** compute-optimal scaling result, ~20 tokens per parameter.
 - **DDP:** distributed data parallel; one model copy per GPU, gradients all-reduced.
+- **DPO:** direct preference optimization; preference tuning as a classification loss on (chosen, rejected) pairs.
+- **Dynamic quantization:** weights quantized ahead of time, activations quantized per call from their observed range.
 - **FlashAttention:** exact attention computed in SRAM tiles; O(T) memory.
 - **GQA:** grouped-query attention; fewer K/V heads than query heads.
 - **Gradient accumulation:** summing gradients over micro-batches before one optimizer step.
+- **Group-wise quantization:** one scale per block of g consecutive weights (here 64 or 128).
 - **HellaSwag:** commonsense sentence-completion benchmark, 4 endings per example.
 - **KV cache:** stored keys/values of past positions for incremental decoding.
 - **MFU:** model FLOPs utilization; achieved / peak FLOP/s.
@@ -772,5 +908,7 @@ instance time, $6.41 in total (Brev console).
 - **SFT:** supervised fine-tuning on demonstrations (here, chat conversations).
 - **SwiGLU:** gated MLP `W2 (silu(Wg x) * Wu x)`.
 - **Tied embeddings:** the output head reuses the input embedding matrix.
+- **Implicit reward (DPO):** `beta log(pi(y|x) / ref(y|x))`, the reward the policy implicitly optimizes.
+- **Non-embedding parameters:** parameter count without the embedding table; the N of Kaplan-style scaling laws.
 - **Top-p / nucleus sampling:** sample from the smallest set of tokens with cumulative probability >= p.
 - **Warmup:** linear LR ramp at the start of training.

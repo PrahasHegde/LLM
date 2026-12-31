@@ -1,0 +1,295 @@
+{
+  "outliers": {
+    "stats": {
+      "transformer.h.0.attn.c_attn": {
+        "max": 3.475543260574341,
+        "median": 0.4762393534183502
+      },
+      "transformer.h.0.attn.c_proj": {
+        "max": 1.5501387119293213,
+        "median": 0.01067325472831726
+      },
+      "transformer.h.0.mlp.c_fc": {
+        "max": 4.2115936279296875,
+        "median": 0.5942423343658447
+      },
+      "transformer.h.0.mlp.c_proj": {
+        "max": 8.672039985656738,
+        "median": 0.04654066264629364
+      },
+      "transformer.h.1.attn.c_attn": {
+        "max": 12.594749450683594,
+        "median": 0.37419092655181885
+      },
+      "transformer.h.1.attn.c_proj": {
+        "max": 1.6104739904403687,
+        "median": 0.016705377027392387
+      },
+      "transformer.h.1.mlp.c_fc": {
+        "max": 9.550104141235352,
+        "median": 0.3960636556148529
+      },
+      "transformer.h.1.mlp.c_proj": {
+        "max": 24.180322647094727,
+        "median": 0.027729032561182976
+      },
+      "transformer.h.2.attn.c_attn": {
+        "max": 13.766487121582031,
+        "median": 0.426838219165802
+      },
+      "transformer.h.2.attn.c_proj": {
+        "max": 3.168469190597534,
+        "median": 0.03009336069226265
+      },
+      "transformer.h.2.mlp.c_fc": {
+        "max": 10.32777214050293,
+        "median": 0.4225464463233948
+      },
+      "transformer.h.2.mlp.c_proj": {
+        "max": 15.273655891418457,
+        "median": 0.033929597586393356
+      },
+      "transformer.h.3.attn.c_attn": {
+        "max": 14.36153793334961,
+        "median": 0.4921669661998749
+      },
+      "transformer.h.3.attn.c_proj": {
+        "max": 5.619859218597412,
+        "median": 0.041190434247255325
+      },
+      "transformer.h.3.mlp.c_fc": {
+        "max": 9.146644592285156,
+        "median": 0.4654383659362793
+      },
+      "transformer.h.3.mlp.c_proj": {
+        "max": 8.999874114990234,
+        "median": 0.04275545850396156
+      },
+      "transformer.h.4.attn.c_attn": {
+        "max": 13.434370040893555,
+        "median": 0.5085059404373169
+      },
+      "transformer.h.4.attn.c_proj": {
+        "max": 4.071732997894287,
+        "median": 0.046201564371585846
+      },
+      "transformer.h.4.mlp.c_fc": {
+        "max": 10.83415699005127,
+        "median": 0.501385509967804
+      },
+      "transformer.h.4.mlp.c_proj": {
+        "max": 9.47770881652832,
+        "median": 0.051780398935079575
+      },
+      "transformer.h.5.attn.c_attn": {
+        "max": 14.753110885620117,
+        "median": 0.5431663393974304
+      },
+      "transformer.h.5.attn.c_proj": {
+        "max": 3.6964216232299805,
+        "median": 0.07380678504705429
+      },
+      "transformer.h.5.mlp.c_fc": {
+        "max": 10.956851959228516,
+        "median": 0.5442942380905151
+      },
+      "transformer.h.5.mlp.c_proj": {
+        "max": 221.8219451904297,
+        "median": 0.06820723414421082
+      },
+      "transformer.h.6.attn.c_attn": {
+        "max": 14.542301177978516,
+        "median": 0.5756152272224426
+      },
+      "transformer.h.6.attn.c_proj": {
+        "max": 4.099355697631836,
+        "median": 0.11538008600473404
+      },
+      "transformer.h.6.mlp.c_fc": {
+        "max": 11.688190460205078,
+        "median": 0.5678864121437073
+      },
+      "transformer.h.6.mlp.c_proj": {
+        "max": 192.57821655273438,
+        "median": 0.07695357501506805
+      },
+      "transformer.h.7.attn.c_attn": {
+        "max": 13.83592700958252,
+        "median": 0.6708924770355225
+      },
+      "transformer.h.7.attn.c_proj": {
+        "max": 5.438512802124023,
+        "median": 0.12457016855478287
+      },
+      "transformer.h.7.mlp.c_fc": {
+        "max": 12.147589683532715,
+        "median": 0.6156169176101685
+      },
+      "transformer.h.7.mlp.c_proj": {
+        "max": 19.59242057800293,
+        "median": 0.09436710178852081
+      },
+      "transformer.h.8.attn.c_attn": {
+        "max": 13.024398803710938,
+        "median": 0.6516402959823608
+      },
+      "transformer.h.8.attn.c_proj": {
+        "max": 3.878899097442627,
+        "median": 0.18429617583751678
+      },
+      "transformer.h.8.mlp.c_fc": {
+        "max": 12.427661895751953,
+        "median": 0.6403021216392517
+      },
+      "transformer.h.8.mlp.c_proj": {
+        "max": 13.895705223083496,
+        "median": 0.1142682358622551
+      },
+      "transformer.h.9.attn.c_attn": {
+        "max": 12.898636817932129,
+        "median": 0.6793860197067261
+      },
+      "transformer.h.9.attn.c_proj": {
+        "max": 5.191596984863281,
+        "median": 0.1974516212940216
+      },
+      "transformer.h.9.mlp.c_fc": {
+        "max": 12.602642059326172,
+        "median": 0.6639797687530518
+      },
+      "transformer.h.9.mlp.c_proj": {
+        "max": 28.78852081298828,
+        "median": 0.1293574571609497
+      },
+      "transformer.h.10.attn.c_attn": {
+        "max": 13.522540092468262,
+        "median": 0.7223493456840515
+      },
+      "transformer.h.10.attn.c_proj": {
+        "max": 5.082372188568115,
+        "median": 0.2467731088399887
+      },
+      "transformer.h.10.mlp.c_fc": {
+        "max": 13.262272834777832,
+        "median": 0.6944326758384705
+      },
+      "transformer.h.10.mlp.c_proj": {
+        "max": 34.52742385864258,
+        "median": 0.15774665772914886
+      },
+      "transformer.h.11.attn.c_attn": {
+        "max": 13.373650550842285,
+        "median": 0.7362848520278931
+      },
+      "transformer.h.11.attn.c_proj": {
+        "max": 5.890331745147705,
+        "median": 0.3663157820701599
+      },
+      "transformer.h.11.mlp.c_fc": {
+        "max": 14.202436447143555,
+        "median": 0.7019758820533752
+      },
+      "transformer.h.11.mlp.c_proj": {
+        "max": 238.789794921875,
+        "median": 0.2106151133775711
+      }
+    },
+    "val_tokens": 102400,
+    "sensitivity": {
+      "attn.c_attn": 0.0019565296173094104,
+      "attn.c_proj": 0.001223688125610245,
+      "mlp.c_fc": 0.0023787498474119317,
+      "mlp.c_proj": 0.4032653045654295
+    }
+  },
+  "fp32": {
+    "bytes": 440507064,
+    "quality": {
+      "val_loss": 3.279909275196217,
+      "bits_per_byte": 1.0325296437870866,
+      "val_tokens": 248832,
+      "top1_agree": 1.0,
+      "hellaswag_acc_norm": 0.339,
+      "hellaswag_n": 1000
+    },
+    "speed": {
+      "prefill_tok_s": 1242.7629889513958,
+      "decode_tok_s": 34.17537469450962
+    }
+  },
+  "int8": {
+    "bytes": 110476732,
+    "quality": {
+      "val_loss": 3.2800847512704356,
+      "bits_per_byte": 1.0325848844151662,
+      "val_tokens": 248832,
+      "top1_agree": 0.9888318222736625,
+      "hellaswag_acc_norm": 0.338,
+      "hellaswag_n": 1000
+    },
+    "speed": {
+      "prefill_tok_s": 1145.101763833485,
+      "decode_tok_s": 13.12194113613331
+    }
+  },
+  "int4_g128": {
+    "bytes": 56890812,
+    "quality": {
+      "val_loss": 3.33357718746358,
+      "bits_per_byte": 1.0494245349827895,
+      "val_tokens": 248832,
+      "top1_agree": 0.8480541087962963,
+      "hellaswag_acc_norm": 0.337,
+      "hellaswag_n": 1000
+    },
+    "speed": {
+      "prefill_tok_s": 947.4234277079537,
+      "decode_tok_s": 5.742351869214866
+    }
+  },
+  "int4_g64": {
+    "bytes": 58611132,
+    "quality": {
+      "val_loss": 3.324324340977296,
+      "bits_per_byte": 1.046511698838586,
+      "val_tokens": 248832,
+      "top1_agree": 0.8584426440329218,
+      "hellaswag_acc_norm": 0.331,
+      "hellaswag_n": 1000
+    },
+    "speed": {
+      "prefill_tok_s": 955.3805558566191,
+      "decode_tok_s": 5.64247235646402
+    }
+  },
+  "torch_dynamic_int8": {
+    "bytes": 210906584,
+    "quality": {
+      "val_loss": 3.683254222320431,
+      "bits_per_byte": 1.1595043798649836,
+      "val_tokens": 248832,
+      "top1_agree": 0.6514917695473251,
+      "hellaswag_acc_norm": 0.339,
+      "hellaswag_n": 1000
+    },
+    "speed": {
+      "prefill_tok_s": 2163.31629625956,
+      "decode_tok_s": 70.44881708533669
+    }
+  },
+  "torch_dynamic_int8_mixed": {
+    "bytes": 267520520,
+    "quality": {
+      "val_loss": 3.288106941882475,
+      "bits_per_byte": 1.0351103047606864,
+      "val_tokens": 248832,
+      "top1_agree": 0.939404899691358,
+      "hellaswag_acc_norm": 0.337,
+      "hellaswag_n": 1000
+    },
+    "speed": {
+      "prefill_tok_s": 1815.7633796078653,
+      "decode_tok_s": 63.97579565258502
+    }
+  }
+}

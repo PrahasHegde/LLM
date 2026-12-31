@@ -87,6 +87,12 @@ print("".join(stream_text(lm.model, lm.tok, chat_ids(lm.tok, msgs), 120, chat_st
 `best.pt` (weights + config, lowest validation loss), `last.pt` (full training state), `tokenizer.json`,
 `config.json`, `log.csv` (training log).
 
+## Preference tuning (DPO, not in this repo)
+
+DPO on 16,000 UltraFeedback pairs raised held-out reward accuracy to 0.663, but made replies 33% longer and more
+repetitive (ended on their own: 57% -> 17%), so this repository keeps the SFT weights. Report:
+https://github.com/PrahasHegde/LLM/blob/main/READ/results/dpo/report.md
+
 ## Limitations
 
 - Frequent factual errors, repetition and off-topic answers. Do not use its output as information.

@@ -70,8 +70,14 @@ code must be clean, tested, measured, cost-aware.
 - PROJECT COMPLETE 2026-12-30. Model cards uploaded; prahasH10/gpt2-124m-fineweb + gpt2-124m-chat are PUBLIC
   (datasets stay private). Space NOT deployed: HF needs PRO for Gradio on free CPU; owner chose local demo
   (`python app.py`). Ready bundle recipe: app.py + llm/*.py + CPU torch requirements + Space YAML (gradio 6.5.1).
-  Resume bullets + LinkedIn post: READ/portfolio.md. GitHub repo private; making it public is the owner's call.
-- GitHub: private PrahasHegde/LLM (origin, main). CI green on first push 2026-12-30 (1m31s, fastbpe built in CI).
+  Resume bullets + LinkedIn post: READ/portfolio.md. GitHub repo now public.
+- Extensions DONE 2026-12-31 (laptop, $0): scaling sweep s1-s4 (5M-27M, 4.95 h WSL+compile, mb 8; evals in
+  subprocesses; run heavy jobs ONE at a time, RAM crashes WSL CUDA): E+A*N^-a predicts Tier 2 3.418 vs 3.313 (+3.2%),
+  READ/results/scaling.md, docs/img/scaling.png. Quantization (llm/quantize.py): int8 +0.0002 / 3.99x, int4 g64 +0.044,
+  torch dynamic int8 +0.403 (mlp.c_proj outliers 3,252x) -> mixed +0.008; READ/results/quantization/. DPO: pilots lr
+  1e-6 vs 5e-6, run 16k pairs lr 5e-6 micro 1, 0.71 h; held-out acc 0.663 (length heuristic 0.585) but replies +33%,
+  ended 57%->17% -> demo keeps SFT; checkpoints/dpo (NOT on HF); READ/results/dpo/. README/guide/portfolio updated.
+- GitHub: PUBLIC PrahasHegde/LLM (origin, main; owner made it public 2026-12-31). CI green on first push 2026-12-30 (1m31s, fastbpe built in CI).
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: Tier 2.
 - Lessons: on Windows, Python write_text() writes CRLF; .sh files must be LF (tests/test_repo.py checks;

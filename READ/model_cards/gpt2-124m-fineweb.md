@@ -42,6 +42,14 @@ examples.
   rising at the end.
 - Validation loss is 3.313 per token of our 32k tokenizer (perplexity 27.5) on the full 10.5M-token split.
 
+## Quantization (measured)
+
+Post-training quantization with the project's own `llm/quantize.py`, on 250k FineWeb-Edu val tokens (CPU):
+int8 weights 110 MB (from 441 MB) for +0.0002 loss; int4 weights (group 64) 59 MB for +0.044. PyTorch's dynamic int8
+(activations too) costs +0.40, because the inputs of `mlp.c_proj` have outliers up to 3,252x their median; keeping
+those layers in fp32 brings it to +0.008. Report:
+https://github.com/PrahasHegde/LLM/blob/main/READ/results/quantization/report.md
+
 ## Architecture
 
 | | |

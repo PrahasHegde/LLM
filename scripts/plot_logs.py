@@ -263,6 +263,38 @@ def plot_scaling(sweep: Path, out: Path, baseline: Path | None, title: str | Non
     _save(fig, out)
 
 
+def plot_dpo(run: Path, out: Path, title: str | None) -> None:
+    """DPO run: held-out reward accuracy (left) and implicit rewards of chosen vs rejected replies (right)."""
+    import csv
+
+    rows = [r for r in csv.DictReader(open(run / "log.csv")) if r["val_loss"]]
+    step = [int(r["step"]) for r in rows]
+    fig, (ax, ax_r) = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1, 1]})
+    # step 0: policy == reference, every reward is exactly 0 and ties count as wrong, so it is left out
+    s_acc = [s for s in step if s > 0]
+    acc = [float(r["val_reward_acc"]) for r in rows if int(r["step"]) > 0]
+    ax.plot(s_acc, acc, color=SERIES[0], marker="o", markersize=4)
+    ax.axhline(0.5, color=TEXT2, linestyle="--", linewidth=1.5)
+    ax.annotate("chance: 0.5", (s_acc[-1], 0.5), xytext=(0, 6), textcoords="offset points", color=TEXT2,
+                fontsize=9, ha="right")
+    ax.set_ylim(0.45, 0.72)
+    ax.set_xlim(0, step[-1] * 1.1)
+    _end_label(ax, s_acc[-1], acc[-1], f"{acc[-1]:.3f}")
+    ax.set_xlabel("DPO step (32 pairs each)")
+    ax.set_ylabel("held-out reward accuracy (1,000 pairs)")
+    ax.set_title(title or "DPO: does the model prefer the chosen reply?")
+    for key, label, color in (("val_reward_chosen", "chosen", SERIES[0]), ("val_reward_rejected", "rejected", SERIES[1])):
+        y = [float(r[key]) for r in rows]
+        ax_r.plot(step, y, color=color, marker="o", markersize=4)
+        _end_label(ax_r, step[-1], y[-1], label)
+    ax_r.axhline(0, color=GRID, linewidth=1)
+    ax_r.set_xlabel("DPO step (32 pairs each)")
+    ax_r.set_ylabel("implicit reward  beta * log(pi / ref)")
+    ax_r.set_title("Held-out rewards: both fall, rejected faster")
+    ax_r.set_xlim(right=step[-1] * 1.12)
+    _save(fig, out)
+
+
 def _save(fig: plt.Figure, out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()
@@ -273,7 +305,7 @@ def _save(fig: plt.Figure, out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("kind", choices=["loss", "compare", "ablation", "hellaswag", "scaling"])
+    ap.add_argument("kind", choices=["loss", "compare", "ablation", "hellaswag", "scaling", "dpo"])
     ap.add_argument("runs", type=Path, nargs="+", help="run directories (ablation: the sweep directory)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title")
@@ -285,6 +317,8 @@ def main(argv: list[str] | None = None) -> None:
         plot_compare(args.runs, args.out, args.title)
     elif args.kind == "ablation":
         plot_ablation(args.runs[0], args.out, args.title)
+    elif args.kind == "dpo":
+        plot_dpo(args.runs[0], args.out, args.title)
     elif args.kind == "scaling":
         plot_scaling(args.runs[0], args.out, args.baseline, args.title)
     else:
