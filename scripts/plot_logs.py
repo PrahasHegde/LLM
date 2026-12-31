@@ -4,12 +4,15 @@
     compare   val loss vs tokens for several runs (e.g. Tier 1 vs Tier 2)
     ablation  val loss vs tokens per ablation variant (mean over seeds) + final-loss bars
     hellaswag HellaSwag acc_norm vs tokens, with OpenAI GPT-2 124M as a reference line
+    scaling   scaling study (scripts/scaling.py summary.json): loss vs compute with the fitted laws and the
+              held-out Tier 2 point, HellaSwag vs compute
 
 Examples:
     python scripts/plot_logs.py loss checkpoints/laptop_small --out docs/img/tier1_loss.png
     python scripts/plot_logs.py ablation checkpoints/ablation --out docs/img/ablation.png
     python scripts/plot_logs.py hellaswag checkpoints/gpt2_124m --out docs/img/hellaswag.png \
         --baseline READ/results/gpt2_baseline/results.json
+    python scripts/plot_logs.py scaling checkpoints/scaling --out docs/img/scaling.png
 """
 
 from __future__ import annotations
@@ -203,6 +206,63 @@ def plot_hellaswag(runs: list[Path], out: Path, baseline: Path | None, title: st
     _save(fig, out)
 
 
+def plot_scaling(sweep: Path, out: Path, baseline: Path | None, title: str | None) -> None:
+    import numpy as np
+
+    r = json.loads((sweep / "summary.json").read_text())
+    runs, t2 = r["runs"], r["tier2"]
+    fig, (ax, ax_hs) = plt.subplots(1, 2, figsize=(12, 4.8), gridspec_kw={"width_ratios": [3, 2]})
+    xs = np.geomspace(min(x["flops"] for x in runs) / 1.5, t2["flops"] * 1.5, 200)
+    styles = {"power_flops": ("L = A·C^-α", "--"), "saturating_flops": ("L = E + A·C^-α", ":")}
+    for key, (label, ls) in styles.items():
+        p = r["fits"].get(key)
+        if p:
+            ax.plot(xs, p["E"] + p["A"] * xs ** -p["alpha"], color=TEXT2, linestyle=ls, linewidth=1.5,
+                    label=f"{label} fit (laptop runs): predicts {p['tier2_pred']:.3f} ({p['tier2_err_pct']:+.1f}%)")
+    ax.scatter([x["flops"] for x in runs], [x["val_loss"] for x in runs], s=70, color=SERIES[0], zorder=3,
+               edgecolor=SURFACE, linewidth=2, label="laptop runs (fitted)")
+    for x in runs:
+        ax.annotate(f"{x['params'] / 1e6:.0f}M", (x["flops"], x["val_loss"]), xytext=(6, 6),
+                    textcoords="offset points", color=TEXT, fontsize=9)
+    ax.scatter([t2["flops"]], [t2["val_loss"]], s=110, marker="D", color=SERIES[1], zorder=3, edgecolor=SURFACE,
+               linewidth=2, label=f"Tier 2 cloud run, held out: {t2['val_loss']:.3f}")
+    ax.annotate("110M", (t2["flops"], t2["val_loss"]), xytext=(-10, 10), textcoords="offset points",
+                color=TEXT, fontsize=9, ha="right")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ticks = [3.0, 3.3, 3.6, 4.0, 4.5, 5.0]
+    ax.set_yticks(ticks, [f"{t:.1f}" for t in ticks])
+    ax.minorticks_off()
+    ax.set_xlabel("training compute C (FLOPs)")
+    ax.set_ylabel("validation loss (FineWeb-Edu, full split)")
+    ax.set_title(title or "Scaling: fit on 4 laptop runs, predict the cloud run")
+    ax.legend(fontsize=8.5, loc="upper right")
+    pts = runs + [t2]
+    ax_hs.scatter([x["flops"] for x in runs], [x["hellaswag_acc_norm"] for x in runs], s=70, color=SERIES[0],
+                  edgecolor=SURFACE, linewidth=2, zorder=3)
+    ax_hs.scatter([t2["flops"]], [t2["hellaswag_acc_norm"]], s=110, marker="D", color=SERIES[1],
+                  edgecolor=SURFACE, linewidth=2, zorder=3)
+    ax_hs.plot([x["flops"] for x in pts], [x["hellaswag_acc_norm"] for x in pts], color=GRID, linewidth=1.5, zorder=1)
+    for x in pts:
+        ax_hs.annotate(f"{x['hellaswag_acc_norm']:.3f}", (x["flops"], x["hellaswag_acc_norm"]), xytext=(0, 9),
+                       textcoords="offset points", ha="center", color=TEXT, fontsize=9)
+    ax_hs.axhline(0.25, color=GRID, linewidth=1)
+    ax_hs.annotate("random: 0.25", (0.02, 0.25), xycoords=("axes fraction", "data"), xytext=(0, 4),
+                   textcoords="offset points", color=TEXT2, fontsize=9)
+    if baseline and baseline.exists():
+        for b in json.loads(baseline.read_text()):
+            if b.get("hellaswag_acc_norm") is not None and "gpt2" in b["model"].lower():
+                ax_hs.axhline(b["hellaswag_acc_norm"], color=TEXT2, linestyle="--", linewidth=1.5)
+                ax_hs.annotate(f"OpenAI GPT-2 124M: {b['hellaswag_acc_norm']:.3f}", (0.02, b["hellaswag_acc_norm"]),
+                               xycoords=("axes fraction", "data"), xytext=(0, 4), textcoords="offset points",
+                               color=TEXT2, fontsize=9)
+    ax_hs.set_xscale("log")
+    ax_hs.set_xlabel("training compute C (FLOPs)")
+    ax_hs.set_ylabel("HellaSwag acc_norm (10,042)")
+    ax_hs.set_title("HellaSwag")
+    _save(fig, out)
+
+
 def _save(fig: plt.Figure, out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()
@@ -213,7 +273,7 @@ def _save(fig: plt.Figure, out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("kind", choices=["loss", "compare", "ablation", "hellaswag"])
+    ap.add_argument("kind", choices=["loss", "compare", "ablation", "hellaswag", "scaling"])
     ap.add_argument("runs", type=Path, nargs="+", help="run directories (ablation: the sweep directory)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title")
@@ -225,6 +285,8 @@ def main(argv: list[str] | None = None) -> None:
         plot_compare(args.runs, args.out, args.title)
     elif args.kind == "ablation":
         plot_ablation(args.runs[0], args.out, args.title)
+    elif args.kind == "scaling":
+        plot_scaling(args.runs[0], args.out, args.baseline, args.title)
     else:
         plot_hellaswag(args.runs, args.out, args.baseline, args.title)
 
