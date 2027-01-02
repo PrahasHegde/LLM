@@ -12,8 +12,8 @@ A GPT-style language model built end to end in PyTorch, without Hugging Face `tr
 - a training loop with exact resume and dollar limits;
 - evaluation against OpenAI's GPT-2 with the *same* code;
 - supervised fine-tuning into a chat model;
-- three experiments on top: a scaling law that predicts the cloud run, int8/int4 quantization, and DPO preference
-  tuning.
+- experiments on top: a scaling law that predicts the cloud run, int8/int4 quantization, DPO preference tuning,
+  and retrieval (RAG) from Simple English Wikipedia for factual questions.
 
 Everything that does not need a large GPU ran on a 4 GB laptop. The one cloud session was smoke-tested, capped in
 dollars and cost **$6.41 of a $50 budget**.
@@ -29,7 +29,10 @@ dollars and cost **$6.41 of a $50 budget**.
   - **int8/int4 quantization from scratch**: int8 is 4x smaller for +0.0002 loss. One layer type's activation
     outliers (3,252x the median) explain why naive int8 activations cost +0.40;
   - **DPO preference tuning**: held-out reward accuracy 0.663, above the 0.585 a length heuristic reaches. It also
-    made replies 33% longer, a measured case of DPO's length bias.
+    made replies 33% longer, a measured case of DPO's length bias;
+  - **simple facts and retrieval**: on 80 easy questions the chat model answers 20-28%, although the base model
+    picks the right answer of 4 in 55-65%. A from-scratch BM25 search over Simple English Wikipedia puts the answer
+    in the top 3 passages for 73-83%, but the fine-tuned reader extracts it too rarely: 25% on held-out questions.
 - **Chat model by SFT in 6 minutes** ($0.16). It learned the assistant format; at this size it did not learn
   reliable facts. Both are shown below with real outputs.
 - **Controlled ablation** (6 variants x 2 seeds): the GPT-2 block recipe is worse than RoPE + RMSNorm + SwiGLU by
@@ -38,13 +41,14 @@ dollars and cost **$6.41 of a $50 budget**.
   - the Rust tokenizer is 23.7x faster than the uncached Python reference;
   - interrupted-and-resumed training is bit-exact;
   - 9 bugs were caught on the laptop before they could cost GPU time;
-  - 134 tests run in CI.
+  - 146 tests run in CI.
 
 ## Contents
 
 [Results](#results) · [Tier 2: pretraining](#tier-2-pretraining-analysis) · [Tier 3: chat fine-tuning](#tier-3-chat-fine-tuning-analysis) ·
 [Scaling laws](#scaling-laws-predicting-the-cloud-run-from-the-laptop) ·
 [DPO](#preference-tuning-dpo-it-worked-and-it-found-the-length-bias) ·
+[Facts and RAG](#simple-facts-and-retrieval-rag-it-finds-the-answer-but-cannot-read-it-out) ·
 [Quantization](#quantization-int8-and-int4-from-scratch-and-why-int8-activations-break) · [Ablations](#ablations) · [Tier 1](#tier-1-the-pipeline-on-a-laptop) · [Efficiency and cost](#efficiency-and-cost) ·
 [Engineering](#engineering) · [Architecture](#architecture) · [Try it](#try-it) · [Reproduce](#reproduce) ·
 [Layout](#repository-layout) · [What I learned](#what-i-learned) · [Limitations](#limitations-and-next-steps)
@@ -192,6 +196,39 @@ The learning rate (5e-6) was picked by two 150-step pilots.
   morning", the SFT model gives a short wrong answer; the DPO model gives a 256-token list of wrong steps.
 - **What would fix it** (not run): a length-normalised objective (SimPO, R-DPO), length-matched pairs, or a larger
   beta. The DPO model is therefore not used in the demo.
+
+## Simple facts and retrieval (RAG): it finds the answer but cannot read it out
+
+Can the chat model answer easy factual questions ("What is the capital of France?")? A benchmark of 80 hand-written
+questions ([`llm/gk_bench.py`](llm/gk_bench.py)) has a dev split for decisions and a test split written up front
+and scored once. Everything ran on the laptop for $0. Details: [READ/results/gk/summary.md](READ/results/gk/summary.md).
+
+| model | dev | test | fact probe (dev / test) |
+|---|---|---|---|
+| base model (knowledge probe only) | - | - | **0.65 / 0.55** |
+| chat model (Tier 3, published) | 0.275 | 0.200 | 0.55 / 0.50 |
+| + short-answer QA fine-tune | 0.150 | 0.175 | 0.55 / 0.50 |
+| + RAG: BM25 over Simple Wikipedia, top 3 passages, fine-tuned reader | **0.325** | **0.250** | 0.60 / 0.40 |
+
+The probe asks whether "The capital of France is" + " Paris" beats 3 wrong endings (chance 0.25). One question is
+0.025.
+
+- **Diagnosis:** the facts are partly in the weights, but the chat model's tutor-style SFT replies wander off
+  before stating them. It is right mostly when it first restates the question ("The capital of Japan is Tokyo").
+- **Short answers made it worse:** fine-tuning on 102k question/answer pairs produced one-word replies ("Four.")
+  and lost that lead-in.
+- **Retrieval works:** a from-scratch Okapi BM25 index ([`llm/retrieval.py`](llm/retrieval.py), sparse matrices)
+  over 358,863 passages builds in 24 s and answers a query in 3 ms. The answer is in the top 3 passages for 82.5%
+  of dev and 72.5% of test questions.
+- **Reading is the bottleneck:** the chat model was fine-tuned as a reader on SQuAD and SciQ (gold passage plus
+  BM25 distractors). Even with only the gold passage it finds the answer in 42% of SQuAD questions. It often copies
+  a plausible name from the wrong passage.
+- **A data-mix bug halved the first attempt:** the loss is averaged per trained token, and a 6-token answer
+  competes with several-hundred-token chat replies. 3,000 replayed chats were 93% of the trained tokens. Cutting
+  replay to 300 raised reader accuracy from 0.21 to 0.38.
+- **Verdict:** +0.05 (about 2 questions) at the cost of chat quality (chat validation loss 1.78 to 1.98), so the
+  demo keeps the Tier 3 chat model. The demo's "Look it up" option exists but is off by default. A larger model,
+  a much longer reader run, an extractive span head or a dense retriever are the likely fixes (not run).
 
 ## Quantization: int8 and int4 from scratch, and why int8 activations break
 
@@ -415,6 +452,8 @@ python app.py
 
 # chat in the terminal (/reset, /quit)
 python scripts/chat.py --model hf:prahasH10/gpt2-124m-chat/best.pt
+# with retrieval: a reader trained by scripts/prepare_rag_sft.py + the index from scripts/build_wiki_index.py
+python scripts/chat.py --model checkpoints/sft_rag/last.pt --rag_index data/wiki_index
 
 # text completion, and the KV-cache benchmark
 python scripts/sample.py --model hf:prahasH10/gpt2-124m-fineweb/best.pt --prompt "Photosynthesis is the process by which"
@@ -429,7 +468,7 @@ small, so expect fluent text with frequent factual errors.
 ```bash
 pip install -e . && pip install -r requirements.txt     # install the CUDA build of torch first
 maturin develop --release -m fastbpe/Cargo.toml          # optional Rust encoder (needs a Rust toolchain)
-python -m pytest                                         # 134 tests
+python -m pytest                                         # 146 tests
 
 # Tier 1 (laptop)
 python scripts/prepare_data.py --dataset tinystories --out data/tinystories
@@ -455,15 +494,18 @@ python scripts/quantize_eval.py                          # int8 / int4 / torch.a
 python scripts/prepare_dpo.py                            # UltraFeedback -> data/dpo
 python scripts/train_dpo.py --max_pairs 16000 --lr 5e-6 --micro_pairs 1   # 0.7 h on a 4 GB GPU
 python scripts/eval_dpo.py                               # SFT vs DPO replies and behaviour metrics
+python scripts/build_wiki_index.py                       # BM25 over Simple English Wikipedia (24 s)
+python scripts/prepare_rag_sft.py --tokenizer data/sft/tokenizer.json   # reader data; training + eval: READ/results/gk/summary.md
+python scripts/eval_gk.py --models hf:prahasH10/gpt2-124m-chat/best.pt --split all --probe
 ```
 
 ## Repository layout
 
 | path | contents |
 |---|---|
-| `llm/` | `bpe.py` tokenizer, `fast.py` Rust bridge, `model.py`, `data.py` loader, `sft_data.py` chat template + mask, `trainer.py`, `evaluate.py`, `inference.py`, `quantize.py`, `dpo.py` |
+| `llm/` | `bpe.py` tokenizer, `fast.py` Rust bridge, `model.py`, `data.py` loader, `sft_data.py` chat template + mask, `trainer.py`, `evaluate.py`, `inference.py`, `quantize.py`, `dpo.py`, `retrieval.py` (BM25 / RAG), `gk_bench.py` |
 | `fastbpe/` | Rust/PyO3 parallel encoder |
-| `scripts/` | `prepare_*`, `train.py`, `evaluate.py`, `sample.py`, `chat.py`, `ablate.py`, `scaling.py`, `quantize_eval.py`, `train_dpo.py`, `eval_dpo.py`, `plot_logs.py`, `bench_tokenizer.py`, `check_shards.py` |
+| `scripts/` | `prepare_*`, `train.py`, `evaluate.py`, `sample.py`, `chat.py`, `ablate.py`, `scaling.py`, `quantize_eval.py`, `train_dpo.py`, `eval_dpo.py`, `build_wiki_index.py`, `prepare_rag_sft.py`, `eval_gk.py`, `eval_reader.py`, `plot_logs.py`, `bench_tokenizer.py`, `check_shards.py` |
 | `cloud/` | `setup.sh`, `preflight.sh`, `run_tier2.sh`, `run_tier3.sh`, `run_ablations_wsl.sh`, `run_scaling_wsl.sh` |
 | `app.py` | Gradio demo (base model + chat tabs) |
 | `tests/` | pytest, one file per module |
@@ -490,14 +532,19 @@ python scripts/eval_dpo.py                               # SFT vs DPO replies an
 - **An optimizer finds the easiest signal in the data.** DPO improved the preference metric it was trained on and
   made the model worse to talk to, because longer replies were the easiest thing to learn from the preference
   data.
+- **Measure the pipeline stage by stage.** For RAG, end-to-end accuracy barely moved. Measuring retrieval recall
+  and reader accuracy separately showed the search was fine and the reader was the limit, and exposed a data-mix
+  bug (short answers were 7% of the trained tokens).
 - **Find where quantization breaks.** Measuring one layer type at a time turned "int8 is bad" (+0.40) into a
   fix: one layer type's activation outliers, so keep those layers in fp32 (+0.008).
 
 ## Limitations and next steps
 
 - **Scale:** GPT-2-small size on 2.5B tokens gives fluent text with weak facts and reasoning.
-- **Evaluation:** HellaSwag and bits per byte are the only quantitative metrics. The chat model is judged on 30
-  prompts by inspection.
+- **Evaluation:** HellaSwag, bits per byte and an 80-question fact benchmark are the quantitative metrics. Open
+  chat quality is judged on 30 prompts by inspection.
+- **Facts:** the model answers about a quarter of easy factual questions, even with retrieved passages. The RAG
+  reader (one run, about 1 epoch) is not published or used in the demo.
 - **Ablation statistics:** 2 seeds per variant, so small effects (GELU's +0.012) are uncertain.
 - **SFT packing:** conversations are packed into windows without per-conversation attention masks.
 - **DPO:** one run, without length control, on 16k of the 47k pairs. It increased verbosity, so the demo keeps the

@@ -673,6 +673,28 @@ all-reduce after backward, so all copies stay identical.
   step is ~500 small PyTorch ops at ~13 us of CPU dispatch each (~6.7 ms per token, profiled), which hides the
   compute saved. CUDA graphs or `torch.compile(mode="reduce-overhead")` would remove that overhead.
 
+**Facts and retrieval (RAG)** ([results/gk/summary.md](results/gk/summary.md), `llm/gk_bench.py`,
+`llm/retrieval.py`).
+- **Benchmark:** 80 easy questions, dev (decisions) and test (written up front, scored once). `gen` = greedy reply
+  contains an accepted answer; `probe` = the correct ending of a plain statement beats 3 wrong ones (chance 0.25),
+  which measures knowledge independent of the chat format.
+- **Diagnosis:** base probe 0.65 dev / 0.55 test, chat `gen` 0.275 / 0.200. The facts are partly stored, but the SFT
+  style (long tutor replies) rarely states them. A short-answer fine-tune on 102k QA pairs made it worse
+  (0.150 / 0.175): the one-word replies lost the "restate the question" lead-in that turns a question into a
+  completion.
+- **BM25:** `score = sum_t idf(t) tf (k1+1) / (tf + k1 (1 - b + b |d|/avgdl))`, idf `ln(1 + (N-df+0.5)/(df+0.5))`,
+  k1 = 1.2, b = 0.75. All per-(passage, term) weights are precomputed into one CSC matrix, so a query is a column
+  slice plus a row sum (3 ms over 358,863 passages). A unit test checks it against a brute-force implementation.
+- **Reader:** the chat model fine-tuned on "passages + question -> short answer" (SQuAD, SciQ; gold passage plus 1-2
+  BM25 distractors, shuffled). It gets the answer for 0.42 of SQuAD questions with only the gold passage, and 0.383
+  with 2 distractors.
+- **Token-weighted loss cuts both ways:** the per-step token weighting that fixed the SFT NaN also means that a
+  6-token answer has ~1% of the weight of a 500-token chat reply. In v1, 3,000 replayed chats were 93% of the trained
+  tokens and the reader barely learned (0.21); 300 chats (answers 66% of the signal) gave 0.383.
+- **Result:** retrieval puts the answer in the top 3 passages for 82.5% / 72.5% of questions, but end to end only
+  0.325 / 0.250. The reader is the bottleneck, and chat validation loss rose 1.78 -> 1.98, so the demo keeps the
+  Tier 3 model.
+
 **Quantization** ([results/quantization/report.md](results/quantization/report.md), `llm/quantize.py`).
 - **Symmetric absmax:** `scale = max|w| / (2^(b-1) - 1)`, `q = round(w / scale)` clamped to the signed range,
   `w ~ q x scale`. The rounding error is at most half a step, `scale / 2` (a unit test checks it).
@@ -878,6 +900,17 @@ instance time, $6.41 in total (Brev console).
     longer reply"), but replies grew 33%, and the share ending on their own fell from 57% to 17%. The preference data's
     chosen replies are 20% longer. Always look at behaviour, not only at the training objective; length-normalized
     variants (SimPO, R-DPO) target this failure.
+49. **Your chat model gets "capital of India" wrong. How do you tell missing knowledge from bad formatting?**
+    Score the same facts two ways: a likelihood probe on plain statements (is the right answer the most likely of
+    4?) and free generation in the chat format. Here the probe gave 0.55-0.65 and generation 0.20-0.28, so the
+    facts are partly stored but the chat model does not state them. Even so, a probe above chance is not recall.
+50. **Why didn't retrieval fix it?** Measure each stage. BM25 put the answer in the top 3 passages for 73-83% of
+    questions, but the 110M reader extracted it for only about a third (0.42 on SQuAD even with only the gold
+    passage). It copies plausible names from distractors. Fixes would be a longer reader run, an extractive span
+    head, a dense retriever, or a larger model.
+51. **What went wrong in the first RAG fine-tune?** The data mix. The loss is averaged per trained token, so 3,000
+    replayed chat replies (several hundred tokens each) were 93% of the signal and the 6-token answers 7%. The
+    reader reached 0.21. Rebalancing to 66% answers gave 0.383. Count *trained tokens* per source, not examples.
 
 ## 22. Glossary
 

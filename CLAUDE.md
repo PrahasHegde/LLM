@@ -54,7 +54,7 @@ code must be clean, tested, measured, cost-aware.
   gpt2_style +0.035. Seed-1 runs of the first 3 variants were slowed by other laptop load -> tokens/s = faster seed.
   Rerun: `wsl -d Ubuntu -- bash /mnt/c/dev/llm-from-scratch/cloud/run_ablations_wsl.sh` (plot on Windows).
 - Docs stage DONE (committed): README.md (real Tier 1/GPT-2 numbers, Tier 2/3 + ablations as placeholders),
-  READ/developer_guide.md (22 sections, 37 interview Q&A, only measured/computed numbers), .github/workflows/ci.yml
+  READ/developer_guide.md (22 sections, 51 interview Q&A, only measured/computed numbers), .github/workflows/ci.yml
   (CPU torch, builds fastbpe, pytest; green on GitHub). Ablation table filled.
 - 2026-12-30: owner chose the CLOUD for Tier 2 (laptop measured 9.4k tok/s = ~74 h; READ/results/laptop_training.md).
   Repo shipped to the instance as C:\dev\llm-from-scratch.bundle (`git clone -b main ...bundle`).
@@ -78,6 +78,13 @@ code must be clean, tested, measured, cost-aware.
   1e-6 vs 5e-6, run 16k pairs lr 5e-6 micro 1, 0.71 h; held-out acc 0.663 (length heuristic 0.585) but replies +33%,
   ended 57%->17% -> demo keeps SFT; checkpoints/dpo (NOT on HF); READ/results/dpo/. README/guide/portfolio updated.
   Updated model cards uploaded to both HF model repos 2027-01-01 (verified byte-identical).
+- GK + RAG DONE 2027-01-02 (laptop, $0): llm/gk_bench.py (80 easy Qs, dev/test + 4-way probe), llm/retrieval.py
+  (BM25 over Simple Wikipedia, data/wiki_index, 358,863 passages, 24 s build), scripts/{eval_gk,eval_reader,
+  build_wiki_index,prepare_qa_sft,prepare_rag_sft}.py. Chat gen 0.275 dev / 0.200 test; base probe 0.65/0.55;
+  short-answer SFT worse (0.15/0.175); RAG reader v2 0.325/0.25 (reader on SQuAD 0.383; v1 0.21 because chat replay
+  was 93% of trained tokens). Chat val loss 1.78->1.98 -> demo keeps Tier 3 model, "Look it up" off by default
+  (RAG_DEFAULT=1 env). checkpoints/sft_qa, sft_rag(_v1) local only, NOT on HF. READ/results/gk/summary.md.
+  RAG SFT on the 4 GB GPU: micro_batch 2 (mb 4 spills to 5.9 GB shared memory, 2.6k vs 7.8k tok/s).
 - GitHub: PUBLIC PrahasHegde/LLM (origin, main; owner made it public 2026-12-31). CI green on first push 2026-12-30 (1m31s, fastbpe built in CI).
 - Owner to do before cloud: GitHub repo (no remote yet), Brev CLI + spot price, HF token for the instance,
   confirm RUN_BUDGET=18. Then: Tier 2.

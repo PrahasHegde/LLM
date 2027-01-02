@@ -20,6 +20,10 @@ Every number below is from the project's logs (see [results/](results/) and [COS
   loss) and traced naive int8's +0.40 loss to activation outliers in one layer type (3,252x the median); keeping it
   fp32 cut that to +0.008. Implemented DPO with cached reference log-probs to fit a 4 GB GPU: held-out reward
   accuracy 0.663 vs 0.585 for a length heuristic, and measured the length bias it introduced (+33% reply length).
+- **Built retrieval-augmented QA from scratch:** a BM25 index over 359k Simple English Wikipedia passages (3 ms per
+  query, answer in the top 3 for 73-83% of questions) plus a fine-tuned reader. Measuring each stage showed the
+  110M reader was the bottleneck (25% end to end on held-out questions) and exposed a data-mix bug: 7% answer
+  tokens. Fixing it nearly doubled reader accuracy.
 
 **Short version (one line):** GPT from scratch (Rust BPE tokenizer, 110M model within 0.6% of GPT-2 on bits/byte for
 $6.41), with a scaling law that predicted the cloud run within 3.2%, from-scratch int8/int4 quantization and DPO.
@@ -56,6 +60,8 @@ Then I ran three experiments on my laptop, for $0:
   fp32 brings it to +0.008.
 - DPO: preference tuning worked by its own metric (66% held-out accuracy) and made the model worse to talk to. It
   learned that longer answers win, because they usually do in the preference data.
+- Retrieval (RAG): my search found the answer to easy factual questions 73-83% of the time, but the 110M model read
+  it out correctly only about a third of the time. Measure each stage, not only the end result.
 
 Models: huggingface.co/prahasH10/gpt2-124m-fineweb and huggingface.co/prahasH10/gpt2-124m-chat
 Code: github.com/PrahasHegde/LLM

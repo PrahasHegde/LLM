@@ -5,6 +5,8 @@ Models come from environment variables (local paths or ``hf:<user>/<repo>/<file>
     CHAT_MODEL   SFT checkpoint for chat (each tab explains itself if its model is unset)
     RAG_INDEX    BM25 passage index for "Look it up" (default data/wiki_index; build it with
                  scripts/build_wiki_index.py). Without it the chat answers from memory only.
+    RAG_DEFAULT  "1" ticks "Look it up" by default (only for a CHAT_MODEL fine-tuned on passages,
+                 scripts/prepare_rag_sft.py; the Tier 3 chat model was not).
 
 Local run (PowerShell):
     $env:BASE_MODEL = "hf:prahasH10/gpt2-124m-fineweb/best.pt"
@@ -234,7 +236,8 @@ def build() -> gr.Blocks:
                         gr.Slider(16, 400, value=120, step=1, label="Max new tokens", render=False),
                         gr.Slider(0.0, 1.5, value=DEFAULT_CHAT_TEMPERATURE, step=0.05, label="Temperature", render=False),
                         gr.Textbox(value=DEFAULT_SYSTEM, label="System prompt", lines=2, render=False),
-                        gr.Checkbox(value=True, label="Look it up in Simple English Wikipedia (retrieval)",
+                        gr.Checkbox(value=os.environ.get("RAG_DEFAULT") == "1",
+                                    label="Look it up in Simple English Wikipedia (needs a RAG-trained CHAT_MODEL)",
                                     render=False),
                     ],
                     additional_inputs_accordion=gr.Accordion("Generation settings", open=False, render=False),
