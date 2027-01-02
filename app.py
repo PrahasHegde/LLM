@@ -3,6 +3,8 @@
 Models come from environment variables (local paths or ``hf:<user>/<repo>/<file>.pt``):
     BASE_MODEL   pretrained checkpoint for text completion
     CHAT_MODEL   SFT checkpoint for chat (each tab explains itself if its model is unset)
+    RAG_INDEX    BM25 passage index for "Look it up" (default data/wiki_index; build it with
+                 scripts/build_wiki_index.py). Without it the chat answers from memory only.
 
 Local run (PowerShell):
     $env:BASE_MODEL = "hf:prahasH10/gpt2-124m-fineweb/best.pt"
@@ -23,6 +25,7 @@ from llm.evaluate import LoadedModel, load_model
 from llm.inference import (
     chat_ids, chat_stop_ids, completion_ids, fit_chat_history, has_chat_tokens, stream_text,
 )
+from llm.retrieval import BM25Index, rag_user_message
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() and os.environ.get("APP_DEVICE") != "cpu" else "cpu")
 torch.set_num_threads(max(1, os.cpu_count() or 1))
@@ -48,9 +51,19 @@ DEFAULT_SYSTEM = "You are a helpful, accurate assistant. Answer in one or two sh
 DEFAULT_CHAT_TEMPERATURE = 0.3
 
 
+RAG_K = 3  # passages per question (recall@3 of the answer on the GK benchmark: READ/results/gk/)
+SOURCES = "\n\nSources (Simple English Wikipedia): "
+
+
 @lru_cache(maxsize=2)
 def get_model(spec: str) -> LoadedModel:
     return load_model(spec, DEVICE)
+
+
+@lru_cache(maxsize=1)
+def get_index() -> BM25Index | None:
+    path = os.environ.get("RAG_INDEX", "data/wiki_index")
+    return BM25Index.load(path) if os.path.isdir(path) else None
 
 
 def complete_fn(prompt: str, max_new_tokens: int, temperature: float, top_k: int, top_p: float) -> Iterator[str]:
@@ -68,8 +81,12 @@ def complete_fn(prompt: str, max_new_tokens: int, temperature: float, top_k: int
 
 
 def chat_fn(message: str, history: list[dict], max_new_tokens: int, temperature: float,
-            system: str = "") -> Iterator[str]:
-    """Stream the chat model's reply to ``message``, given the conversation so far and an optional system prompt."""
+            system: str = "", look_up: bool = True) -> Iterator[str]:
+    """Stream the chat model's reply to ``message``, given the conversation so far and an optional system prompt.
+
+    With ``look_up`` the top passages for ``message`` are retrieved and put in front of the question
+    (retrieval-augmented generation); the reply ends with the titles of those passages.
+    """
     spec = os.environ.get("CHAT_MODEL")
     if not spec:
         yield "The chat model (CHAT_MODEL) is not configured yet."
@@ -79,14 +96,22 @@ def chat_fn(message: str, history: list[dict], max_new_tokens: int, temperature:
         yield "CHAT_MODEL has no chat tokens; it must be an SFT checkpoint."
         return
     msgs = [{"role": "system", "content": system.strip()}] if system and system.strip() else []
-    msgs += [{"role": m["role"], "content": _text(m["content"])} for m in history if m["role"] in ("user", "assistant")]
-    msgs.append({"role": "user", "content": message})
+    msgs += [{"role": m["role"], "content": _text(m["content"]).split(SOURCES)[0]}
+             for m in history if m["role"] in ("user", "assistant")]
+    index = get_index() if look_up else None
+    titles: list[str] = []
+    user = message
+    if index is not None:
+        user, titles = rag_user_message(index, message, RAG_K)
+    msgs.append({"role": "user", "content": user})
     msgs = fit_chat_history(lm.tok, msgs, lm.model.cfg.block_size, int(max_new_tokens))
     reply = ""
     for piece in stream_text(lm.model, lm.tok, chat_ids(lm.tok, msgs), int(max_new_tokens), chat_stop_ids(lm.tok),
                              temperature, 50, 0.9):
         reply += piece
         yield reply
+    if titles:
+        yield reply + SOURCES + ", ".join(dict.fromkeys(titles))
 
 
 def _text(content: object) -> str:
@@ -209,6 +234,8 @@ def build() -> gr.Blocks:
                         gr.Slider(16, 400, value=120, step=1, label="Max new tokens", render=False),
                         gr.Slider(0.0, 1.5, value=DEFAULT_CHAT_TEMPERATURE, step=0.05, label="Temperature", render=False),
                         gr.Textbox(value=DEFAULT_SYSTEM, label="System prompt", lines=2, render=False),
+                        gr.Checkbox(value=True, label="Look it up in Simple English Wikipedia (retrieval)",
+                                    render=False),
                     ],
                     additional_inputs_accordion=gr.Accordion("Generation settings", open=False, render=False),
                     examples=[[q] for q in CHAT_PROMPTS],

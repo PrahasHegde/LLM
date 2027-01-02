@@ -122,8 +122,23 @@ def test_app_builds_and_streams(lm: LoadedModel, tmp_path: Path, monkeypatch: py
     monkeypatch.setenv("BASE_MODEL", "fake")
     monkeypatch.setenv("CHAT_MODEL", "fake")
     monkeypatch.setattr(app, "get_model", lambda spec: lm)
+    monkeypatch.setattr(app, "get_index", lambda: None)  # no retrieval: answer from memory
     assert app.build() is not None
     outs = list(app.complete_fn("Le café", 10, 0.0, 0, 1.0))
     assert outs and outs[-1].startswith("Le café")
     hist = [{"role": "user", "content": "Un thé?"}, {"role": "assistant", "content": [{"type": "text", "text": "Non"}]}]
     assert isinstance(list(app.chat_fn("Un café!", hist, 10, 0.0))[-1], str)
+
+
+def test_app_chat_with_retrieval(lm: LoadedModel, monkeypatch: pytest.MonkeyPatch) -> None:
+    import app
+    from llm.retrieval import BM25Index
+
+    idx = BM25Index.build(["Café: Le café est une boisson.", "Thé: Le thé est une boisson chaude."])
+    monkeypatch.setenv("CHAT_MODEL", "fake")
+    monkeypatch.setattr(app, "get_model", lambda spec: lm)
+    monkeypatch.setattr(app, "get_index", lambda: idx)
+    hist = [{"role": "user", "content": "Un thé?"}, {"role": "assistant", "content": "Non" + app.SOURCES + "Thé"}]
+    out = list(app.chat_fn("Un café?", hist, 5, 0.0, "", True))[-1]
+    assert out.endswith(app.SOURCES + "Café")  # only the passage that matches the question
+    assert app.SOURCES not in list(app.chat_fn("Un café?", [], 5, 0.0, "", False))[-1]
