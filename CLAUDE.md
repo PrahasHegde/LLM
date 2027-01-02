@@ -91,6 +91,7 @@ code must be clean, tested, measured, cost-aware.
 - Lessons: on Windows, Python write_text() writes CRLF; .sh files must be LF (tests/test_repo.py checks;
   Git Bash hides the CR, check with `wsl file`). Iterate HF datasets in Arrow batches (`.with_format("arrow").iter(...)`, `select(...).to_list()`),
   never row by row. Run long jobs in the background (a shell timeout killed the first TinyStories encode).
+  CI installs only requirements.txt: pin every new import there (scipy was missing -> CI red on 2027-01-02).
 - Rust/MSVC toolchain installed; cargo is in %USERPROFILE%\.cargo\bin (add to PATH in new shells).
   Rebuild encoder: `python -m maturin build --release -m fastbpe/Cargo.toml -o fastbpe/dist`
   then `pip install --force-reinstall fastbpe/dist/*.whl`.
